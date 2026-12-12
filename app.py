@@ -8,6 +8,7 @@ HTML_PAGE = """
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Titan VIII | Velocity Edition</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
     <style>
@@ -69,20 +70,28 @@ HTML_PAGE = """
         .control-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .control-grid .action-btn { height: 36px; }
         input[type="range"] { width: 100%; accent-color: var(--accent); }
-        @media (max-width: 760px) {
-            .ui-layer { padding: 8px; }
-            .panel { width: 220px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 10px; }
-            .hud-hint { bottom: 8px; font-size: 9px; }
-            .panel h2 { font-size: 10px; }
+        .panel-toggles { display: none; }
+        @media (max-width: 760px), (max-height: 500px) {
+            .ui-layer { display: block; padding: 0; }
+            .panel-toggles { display: flex; gap: 8px; position: absolute; top: 8px; left: 8px; right: 8px; pointer-events: auto; }
+            .panel-toggles button { flex: 1; min-height: 44px; background: var(--panel); }
+            .panel { display: none; position: absolute; top: 60px; left: 8px; right: 8px; width: auto; max-height: calc(100dvh - 100px); overflow-y: auto; padding: 12px; }
+            .panel.open { display: flex; }
+            .panel > * { flex-shrink: 0; }
+            .hud-hint { bottom: 8px; font-size: 9px; pointer-events: none; }
         }
     </style>
 </head>
 <body>
 
 <div class="ui-layer">
+    <div class="panel-toggles">
+        <button class="action-btn" onclick="togglePanel('controls')">Controls</button>
+        <button class="action-btn" onclick="togglePanel('system')">Simulation</button>
+    </div>
     
     <!-- LEFT: INTERACTION MODE -->
-    <div class="panel">
+    <div class="panel" id="controls">
         <h2>Control System</h2>
         
         <!-- MODE SWITCHER -->
@@ -122,7 +131,7 @@ HTML_PAGE = """
     </div>
 
     <!-- RIGHT: SYSTEM -->
-    <div class="panel">
+    <div class="panel" id="system">
         <h2>Simulation State</h2>
         <div class="control-grid">
             <button class="action-btn" id="pause-btn" onclick="togglePause()">Pause</button>
@@ -366,51 +375,94 @@ function resetCamera() {
     sim.camera.zoom = 0.4;
 }
 
+function togglePanel(id) {
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('open', p.id === id && !p.classList.contains('open')));
+}
+
 // --- INPUT HANDLING ---
 function getMouseWorld(e) { return { x: s2w_x(e.clientX), y: s2w_y(e.clientY) }; }
 
-canvas.addEventListener('mousedown', e => {
+// Pointer events cover mouse, touch and pen
+const pointers = new Map();
+let gesture = false; // true while two fingers are panning/zooming
+let press = null;    // id of the pointer that is aiming or placing
+
+function cancelAim() {
+    press = null;
+    sim.input.dragStart = null;
+    sim.cache.trajectory = [];
+}
+
+function twoFingers() {
+    const [a, b] = [...pointers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+}
+
+canvas.addEventListener('pointerdown', e => {
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('open'));
+    if (e.pointerType === 'mouse' && e.button === 1) return;
+    canvas.setPointerCapture(e.pointerId);
     if (e.button === 2) { // Right Click Pan
         sim.input.panning = true; sim.input.panStart = { x: e.clientX, y: e.clientY };
         return;
     }
 
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size > 1) { gesture = true; cancelAim(); return; }
+
+    press = e.pointerId;
     if (sim.mode === 'launch') {
-        let pos = getMouseWorld(e);
-        sim.input.dragStart = pos;
-        sim.input.current = pos;
+        sim.input.dragStart = getMouseWorld(e);
+        sim.input.current = sim.input.dragStart;
         calculateTrajectory();
-    } else {
-        // GOD MODE: INSTANT SPAWN
-        spawnEntity(e);
     }
 });
 
-canvas.addEventListener('mousemove', e => {
+canvas.addEventListener('pointermove', e => {
     if (sim.input.panning) {
         sim.camera.x -= (e.clientX - sim.input.panStart.x) / sim.camera.zoom;
         sim.camera.y -= (e.clientY - sim.input.panStart.y) / sim.camera.zoom;
         sim.input.panStart = { x: e.clientX, y: e.clientY };
         return;
     }
+    if (!pointers.has(e.pointerId)) return;
 
-    if (sim.mode === 'launch' && sim.input.dragStart) {
+    if (pointers.size > 1) { // Pinch to zoom, drag two fingers to pan
+        const before = twoFingers();
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const after = twoFingers();
+        const wx = s2w_x(before.x), wy = s2w_y(before.y);
+        if (before.d > 0) sim.camera.zoom = Math.max(0.05, sim.camera.zoom * after.d / before.d);
+        sim.camera.x += wx - s2w_x(after.x);
+        sim.camera.y += wy - s2w_y(after.y);
+        return;
+    }
+
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerId === press && sim.input.dragStart) {
         sim.input.current = getMouseWorld(e);
         calculateTrajectory();
     }
 });
 
-canvas.addEventListener('mouseup', () => {
+function endPointer(e) {
     sim.input.panning = false;
-    if (sim.mode === 'launch' && sim.input.dragStart) {
-        // FIRE PLANET
-        let vx = (sim.input.dragStart.x - sim.input.current.x) * 0.03;
-        let vy = (sim.input.dragStart.y - sim.input.current.y) * 0.03;
-        sim.bodies.push(new Body(sim.input.dragStart.x, sim.input.dragStart.y, sim.launchMass, vx, vy, 'planet'));
-        sim.input.dragStart = null;
-        sim.cache.trajectory = [];
+    pointers.delete(e.pointerId);
+    if (e.pointerId === press && !gesture && e.type === 'pointerup') {
+        if (sim.mode === 'god') {
+            spawnEntity(e); // placed on release, so a pinch never spawns a star
+        } else if (sim.input.dragStart) {
+            // FIRE PLANET
+            const vx = (sim.input.dragStart.x - sim.input.current.x) * 0.03;
+            const vy = (sim.input.dragStart.y - sim.input.current.y) * 0.03;
+            sim.bodies.push(new Body(sim.input.dragStart.x, sim.input.dragStart.y, sim.launchMass, vx, vy, 'planet'));
+        }
     }
-});
+    if (e.pointerId === press) cancelAim();
+    if (pointers.size === 0) gesture = false;
+}
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
 
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -464,7 +516,7 @@ function w2s_x(wx) { return (wx - sim.camera.x) * sim.camera.zoom + sim.width/2;
 function w2s_y(wy) { return (wy - sim.camera.y) * sim.camera.zoom + sim.height/2; }
 function s2w_x(sx) { return (sx - sim.width/2) / sim.camera.zoom + sim.camera.x; }
 function s2w_y(sy) { return (sy - sim.height/2) / sim.camera.zoom + sim.camera.y; }
-window.addEventListener('wheel', e => { e.preventDefault(); sim.camera.zoom = Math.max(0.05, sim.camera.zoom - Math.sign(e.deltaY)*0.05); }, {passive:false});
+canvas.addEventListener('wheel', e => { e.preventDefault(); sim.camera.zoom = Math.max(0.05, sim.camera.zoom - Math.sign(e.deltaY)*0.05); }, {passive:false});
 window.addEventListener('resize', () => {
     sim.width = window.innerWidth;
     sim.height = window.innerHeight;
@@ -629,7 +681,7 @@ function loop(now) {
 }
 
 sim.loadSolar();
-loop();
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
