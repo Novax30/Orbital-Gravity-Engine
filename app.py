@@ -14,7 +14,7 @@ HTML_PAGE = """
         /* --- UI THEME --- */
         :root { --bg: #000000; --panel: rgba(10, 12, 16, 0.95); --accent: #00f2ff; --danger: #ff2e63; --gold: #ffd700; --void: #b12eff; }
         body { margin: 0; background: var(--bg); overflow: hidden; font-family: 'Inter', sans-serif; color: #ccc; user-select: none; }
-        canvas { display: block; width: 100vw; height: 100vh; }
+        canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
 
         /* LAYOUT */
         .ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: flex; justify-content: space-between; padding: 20px; box-sizing: border-box; }
@@ -66,6 +66,15 @@ HTML_PAGE = """
 
         /* HINT */
         .hud-hint { position: absolute; bottom: 30px; width: 100%; text-align: center; font-size: 11px; letter-spacing: 2px; opacity: 0.5; text-transform: uppercase; }
+        .control-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .control-grid .action-btn { height: 36px; }
+        input[type="range"] { width: 100%; accent-color: var(--accent); }
+        @media (max-width: 760px) {
+            .ui-layer { padding: 8px; }
+            .panel { width: 220px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 10px; }
+            .hud-hint { bottom: 8px; font-size: 9px; }
+            .panel h2 { font-size: 10px; }
+        }
     </style>
 </head>
 <body>
@@ -88,6 +97,7 @@ HTML_PAGE = """
             <div class="stat-row"><span>Mass</span> <span class="val" id="mass-val">20</span></div>
             <input type="range" min="5" max="200" value="20" oninput="sim.launchMass=parseInt(this.value); document.getElementById('mass-val').innerText=this.value" style="width:100%; accent-color: var(--accent);">
             <div style="font-size: 10px; color: #555; margin-top: 5px;">Drag on screen to slingshot planets.</div>
+            <div style="font-size: 9px; color: #444; margin-top: 8px;">Shortcuts: 1 launch · 2 god · Space pause · L trails · R reset · Esc clear</div>
         </div>
 
         <!-- DYNAMIC CONTENT: GOD MODE -->
@@ -114,13 +124,32 @@ HTML_PAGE = """
     <!-- RIGHT: SYSTEM -->
     <div class="panel">
         <h2>Simulation State</h2>
-        <button class="action-btn" onclick="sim.loadSolar()">Reset: Solar System</button>
-        <button class="action-btn" onclick="sim.reset()" style="border-color: #552222; color: #ff5555;">Clear Vacuum</button>
+        <div class="control-grid">
+            <button class="action-btn" id="pause-btn" onclick="togglePause()">Pause</button>
+            <button class="action-btn" onclick="sim.reset()" style="border-color: #552222; color: #ff5555;">Clear</button>
+        </div>
+        <div class="stat-row"><span>Time Scale</span> <span class="val" id="time-val">1x</span></div>
+        <input type="range" min="0.25" max="4" step="0.25" value="1" oninput="sim.timeScale=parseFloat(this.value); document.getElementById('time-val').innerText=this.value+'x'">
+        <div class="stat-row"><span>Gravity</span> <span class="val" id="gravity-val">1.0 G</span></div>
+        <input type="range" min="0.2" max="3" step="0.1" value="1" oninput="sim.params.G=parseFloat(this.value); document.getElementById('gravity-val').innerText=parseFloat(this.value).toFixed(1)+' G'">
+
+        <div style="border-top: 1px solid #333; margin: 4px 0;"></div>
+        <h2>Presets</h2>
+        <div class="control-grid">
+            <button class="action-btn" onclick="sim.loadSolar()">Solar System</button>
+            <button class="action-btn" onclick="sim.loadBinary()">Binary Stars</button>
+            <button class="action-btn" onclick="sim.loadAsteroids()" style="grid-column: span 2;">Asteroid Belt</button>
+        </div>
+        <div class="control-grid">
+            <button class="action-btn" id="trails-btn" onclick="toggleTrails()">Trails: On</button>
+            <button class="action-btn" onclick="resetCamera()">Center View</button>
+        </div>
         
         <div style="border-top: 1px solid #333; margin: 10px 0;"></div>
         
         <div class="stat-row"><span>Entities:</span> <span class="val" id="count">0</span></div>
-        <div class="stat-row"><span>Physics Load:</span> <span class="val" id="fps">OPTIMAL</span></div>
+        <div class="stat-row"><span>Total Mass:</span> <span class="val" id="mass-total">0</span></div>
+        <div class="stat-row"><span>Physics Load:</span> <span class="val" id="fps">60 FPS</span></div>
         <div class="stat-row"><span>Event Horizon:</span> <span class="val" id="bh-status" style="color: #444;">NONE</span></div>
     </div>
 
@@ -155,6 +184,14 @@ const sim = {
     mode: 'launch', // 'launch' or 'god'
     godSelection: 'star_yellow',
     launchMass: 20,
+    running: true,
+    timeScale: 1,
+    lastFrame: performance.now(),
+    accumulator: 0,
+    frameSamples: [],
+    showTrails: true,
+    showLabels: true,
+    stars: [],
     camera: { x: 0, y: 0, zoom: 0.4 }, // Start zoomed out further
     input: { dragStart: null, current: null, panning: false, panStart: {x:0, y:0} },
     params: { G: 1.0 }, // Tuned Gravity
@@ -183,7 +220,7 @@ class Body {
         let fx = 0, fy = 0;
 
         for (let other of sim.bodies) {
-            if (other === this) continue;
+            if (other === this || other.dead || this.dead) continue;
 
             let dx = other.x - this.x;
             let dy = other.y - this.y;
@@ -212,7 +249,7 @@ class Body {
         this.y += this.vy * dt;
 
         // Trail Buffer
-        if (this.type === 'planet' && Math.random() > 0.5) {
+        if (sim.showTrails && Math.random() > 0.5) {
             this.trail.push({x: this.x, y: this.y});
             if (this.trail.length > 50) this.trail.shift();
         }
@@ -230,6 +267,10 @@ class Body {
                 this.vy = (this.mass*this.vy + other.mass*other.vy)/(this.mass+other.mass);
             }
             this.mass += other.mass * 0.5; // Gain mass
+            if (this.type === 'planet') this.radius = Math.max(2, Math.sqrt(this.mass));
+            if (this.type === 'star_yellow') this.radius = Math.sqrt(this.mass)*0.5;
+            if (this.type === 'star_neutron') this.radius = Math.sqrt(this.mass)*0.3;
+            if (this.type === 'black_hole') this.radius = Math.sqrt(this.mass)*0.05;
             other.dead = true;
         }
     }
@@ -272,11 +313,11 @@ class Body {
         // --- VELOCITY LABEL (NEW) ---
         // Only show if moving faster than a crawl
         let speed = Math.sqrt(this.vx*this.vx + this.vy*this.vy);
-        if (speed > 0.1) {
+        if (sim.showLabels && speed > 0.1) {
             ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
             ctx.font = "10px JetBrains Mono";
             // Offset text to right of object
-            ctx.fillText(speed.toFixed(1) + " km/s", sx + sr + 5, sy + 4);
+            ctx.fillText(speed.toFixed(1) + " u/s", sx + sr + 5, sy + 4);
         }
     }
 }
@@ -304,6 +345,25 @@ function selectEntity(type, el) {
     // Update UI visual selection
     document.querySelectorAll('.entity-card').forEach(c => c.classList.remove('selected'));
     el.classList.add('selected');
+}
+
+function togglePause() {
+    sim.running = !sim.running;
+    document.getElementById('pause-btn').innerText = sim.running ? 'Pause' : 'Resume';
+}
+
+function toggleTrails() {
+    sim.showTrails = !sim.showTrails;
+    document.getElementById('trails-btn').innerText = 'Trails: ' + (sim.showTrails ? 'On' : 'Off');
+    if (!sim.showTrails) {
+        sim.bodies.forEach(body => body.trail = []);
+    }
+}
+
+function resetCamera() {
+    sim.camera.x = 0;
+    sim.camera.y = 0;
+    sim.camera.zoom = 0.4;
 }
 
 // --- INPUT HANDLING ---
@@ -351,6 +411,8 @@ canvas.addEventListener('mouseup', () => {
         sim.cache.trajectory = [];
     }
 });
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
 
 // --- SPAWNER ---
 function spawnEntity(e) {
@@ -403,7 +465,26 @@ function w2s_y(wy) { return (wy - sim.camera.y) * sim.camera.zoom + sim.height/2
 function s2w_x(sx) { return (sx - sim.width/2) / sim.camera.zoom + sim.camera.x; }
 function s2w_y(sy) { return (sy - sim.height/2) / sim.camera.zoom + sim.camera.y; }
 window.addEventListener('wheel', e => { e.preventDefault(); sim.camera.zoom = Math.max(0.05, sim.camera.zoom - Math.sign(e.deltaY)*0.05); }, {passive:false});
-window.addEventListener('resize', () => { sim.width = canvas.width = window.innerWidth; sim.height = canvas.height = window.innerHeight; });
+window.addEventListener('resize', () => {
+    sim.width = window.innerWidth;
+    sim.height = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(sim.width * dpr);
+    canvas.height = Math.round(sim.height * dpr);
+    canvas.style.width = sim.width + 'px';
+    canvas.style.height = sim.height + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sim.stars = [];
+    const starCount = Math.max(100, Math.round((sim.width * sim.height) / 7000));
+    for (let i = 0; i < starCount; i++) {
+        sim.stars.push({
+            x: (i * 7919 + 101) % sim.width,
+            y: (i * 3571 + 307) % sim.height,
+            alpha: 0.18 + ((i * 13) % 60) / 100,
+            size: 0.4 + ((i * 7) % 12) / 10
+        });
+    }
+});
 window.dispatchEvent(new Event('resize'));
 
 // --- SCENES ---
@@ -413,27 +494,112 @@ sim.loadSolar = () => {
     sim.bodies.push(new Body(0, 0, 50000, 0, 0, 'star_yellow'));
     
     // Earth
-    let r = 600;
-    let v = Math.sqrt((sim.params.G * 50000) / r);
-    sim.bodies.push(new Body(r, 0, 20, 0, v, 'planet'));
+    const planets = [
+        { r: 350, mass: 12, angle: 0.2 },
+        { r: 600, mass: 20, angle: 2.4 },
+        { r: 850, mass: 35, angle: 4.1 }
+    ];
+    for (const planet of planets) {
+        const v = Math.sqrt((sim.params.G * 50000) / planet.r);
+        const x = Math.cos(planet.angle) * planet.r;
+        const y = Math.sin(planet.angle) * planet.r;
+        sim.bodies.push(new Body(x, y, planet.mass, -Math.sin(planet.angle) * v, Math.cos(planet.angle) * v, 'planet'));
+    }
     
     sim.camera = {x:0, y:0, zoom:0.4};
     document.getElementById('bh-status').innerText = "NONE";
 };
+sim.loadBinary = () => {
+    sim.bodies = [];
+    const mass = 30000;
+    const separation = 320;
+    const orbitalSpeed = Math.sqrt((sim.params.G * mass) / (2 * separation));
+    sim.bodies.push(new Body(-separation/2, 0, mass, 0, -orbitalSpeed, 'star_yellow'));
+    sim.bodies.push(new Body(separation/2, 0, mass, 0, orbitalSpeed, 'star_neutron'));
+
+    const planetRadius = 620;
+    const planetSpeed = Math.sqrt((sim.params.G * mass * 2) / planetRadius);
+    sim.bodies.push(new Body(0, planetRadius, 25, planetSpeed, 0, 'planet'));
+    sim.camera = {x:0, y:0, zoom:0.38};
+    document.getElementById('bh-status').innerText = "NONE";
+};
+sim.loadAsteroids = () => {
+    sim.bodies = [];
+    sim.bodies.push(new Body(0, 0, 50000, 0, 0, 'star_yellow'));
+    for (let i = 0; i < 36; i++) {
+        const angle = (i / 36) * Math.PI * 2;
+        const radius = 420 + ((i * 73) % 220);
+        const baseSpeed = Math.sqrt((sim.params.G * 50000) / radius);
+        const speed = baseSpeed * (0.92 + ((i * 17) % 16) / 100);
+        sim.bodies.push(new Body(
+            Math.cos(angle) * radius,
+            Math.sin(angle) * radius,
+            4 + (i % 5),
+            -Math.sin(angle) * speed,
+            Math.cos(angle) * speed,
+            'planet'
+        ));
+    }
+    sim.camera = {x:0, y:0, zoom:0.46};
+    document.getElementById('bh-status').innerText = "NONE";
+};
 sim.reset = () => { sim.bodies = []; document.getElementById('bh-status').innerText = "NONE"; };
 
+window.addEventListener('keydown', e => {
+    if (e.target instanceof HTMLInputElement) return;
+    if (e.code === 'Space') {
+        e.preventDefault();
+        togglePause();
+    } else if (e.key.toLowerCase() === 'l') {
+        toggleTrails();
+    } else if (e.key === '1') {
+        setMode('launch');
+    } else if (e.key === '2') {
+        setMode('god');
+    } else if (e.key === 'r') {
+        sim.loadSolar();
+    } else if (e.key === 'Escape') {
+        sim.reset();
+    }
+});
+
 // --- LOOP ---
-function loop() {
+function loop(now) {
+    const frameTime = Math.min(100, now - sim.lastFrame);
+    sim.lastFrame = now;
+    sim.frameSamples.push(frameTime);
+    if (sim.frameSamples.length > 30) sim.frameSamples.shift();
+
     // Clear
     ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, sim.width, sim.height);
+    ctx.fillStyle = '#ffffff';
+    for (const star of sim.stars) {
+        ctx.globalAlpha = star.alpha;
+        ctx.fillRect(star.x, star.y, star.size, star.size);
+    }
+    ctx.globalAlpha = 1;
+
+    if (sim.running) {
+        sim.accumulator += (frameTime / (1000 / 60)) * sim.timeScale;
+        let steps = 0;
+        while (sim.accumulator >= 1 && steps < 12) {
+            for (let i = sim.bodies.length - 1; i >= 0; i--) {
+                if (sim.bodies[i].dead) {
+                    sim.bodies.splice(i, 1);
+                    continue;
+                }
+                sim.bodies[i].update(1.0);
+            }
+            sim.accumulator -= 1;
+            steps++;
+        }
+    }
 
     // Render Bodies
     for (let i = sim.bodies.length - 1; i >= 0; i--) {
-        let b = sim.bodies[i];
-        if (b.dead) { sim.bodies.splice(i, 1); continue; }
-        b.update(1.0);
-        b.draw();
+        if (sim.bodies[i].dead) { sim.bodies.splice(i, 1); continue; }
+        sim.bodies[i].draw();
     }
 
     // Render Trajectory
@@ -452,6 +618,13 @@ function loop() {
     }
 
     document.getElementById('count').innerText = sim.bodies.length;
+    const totalMass = sim.bodies.reduce((sum, body) => sum + body.mass, 0);
+    document.getElementById('mass-total').innerText = Math.round(totalMass).toLocaleString();
+    if (sim.frameSamples.length) {
+        const average = sim.frameSamples.reduce((sum, value) => sum + value, 0) / sim.frameSamples.length;
+        const fps = Math.round(1000 / Math.max(average, 1));
+        document.getElementById('fps').innerText = fps + ' FPS';
+    }
     requestAnimationFrame(loop);
 }
 
