@@ -691,6 +691,10 @@ requestAnimationFrame(loop);
 def index():
     return render_template_string(HTML_PAGE)
 
+@app.route('/galaxy')
+def galaxy():
+    return app.send_static_file('galaxy.html')
+
 if __name__ == '__main__':
     app.run(debug=True, port=8080)
 

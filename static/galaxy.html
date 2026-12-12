@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Galaxy Collision</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/galaxy.css">
+</head>
+<body>
+<canvas id="space" aria-label="Two galaxies colliding. Drag to rotate, scroll or pinch to zoom."></canvas>
+<header>
+    <h1>Galaxy Collision</h1>
+    <div id="clock">0 million years</div>
+</header>
+<aside id="panel" class="glass" hidden>
+    <dl>
+        <dt>Particles</dt><dd id="stars">–</dd>
+        <dt>Between galaxies</dt><dd id="sep">–</dd>
+        <dt>Energy error</dt><dd id="error">–</dd>
+    </dl>
+    <canvas id="curve" width="480" height="260" aria-label="Orbital speed stays high far out with dark matter and falls without it"></canvas>
+    <div class="key"><i style="background: var(--halo)"></i>With dark matter<br><i style="background: var(--core)"></i>Visible stars only</div>
+    <p>Purple dots are dark matter. Each particle stands for millions of stars. Gas and star formation are not simulated; colours and glow are for looks.</p>
+</aside>
+<nav id="bar" class="glass">
+    <button id="play">Pause</button>
+    <button id="restart">Restart</button>
+    <select id="scenario" aria-label="Collision type">
+        <option value="flyby">Grazing collision</option>
+        <option value="ring">Head-on collision</option>
+    </select>
+    <label class="speed">Speed <input id="speed" type="range" min="0.5" max="4" step="0.5" value="1"><output id="speed-out">1×</output></label>
+    <select id="quality" aria-label="Detail">
+        <option value="low">Low detail</option>
+        <option value="medium">Medium detail</option>
+        <option value="high">High detail</option>
+    </select>
+    <button id="science" aria-pressed="false">Science view</button>
+</nav>
+<p id="unsupported" hidden>This browser can't run the 3D simulation. Try a recent version of Chrome, Edge, Firefox or Safari.</p>
+<script src="/static/js/sim.js"></script>
+<script src="/static/js/render.js"></script>
+<script src="/static/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+/* A single dark look: this is deep space in any theme */
+:root { --void: #02030a; --glass: rgba(14, 18, 36, 0.62); --line: rgba(160, 175, 230, 0.18); --text: #e8ebf7; --dim: #949cb8; --core: #ffb45c; --halo: #b69cff; color-scheme: dark; }
+html, body { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--void); color: var(--text); font: 14px/1.45 'Inter', system-ui, sans-serif; }
+#space { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#space:active { cursor: grabbing; }
+header { position: fixed; top: calc(18px + env(safe-area-inset-top, 0px)); left: 20px; pointer-events: none; text-shadow: 0 1px 12px #000; }
+h1 { margin: 0; font: 500 21px/1.2 'Space Grotesk', system-ui, sans-serif; letter-spacing: 0.02em; }
+#clock { color: var(--dim); font-variant-numeric: tabular-nums; }
+.glass { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+#bar { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; padding: 8px; border-radius: 18px; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; }
+button, select { font: inherit; color: var(--text); background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 11px; padding: 0 14px; min-height: 40px; cursor: pointer; }
+select option { background: #10142a; }
+button:hover, select:hover { border-color: var(--core); }
+button[aria-pressed="true"] { border-color: var(--halo); background: rgba(182,156,255,0.18); }
+:focus-visible { outline: 2px solid var(--core); outline-offset: 2px; }
+label.speed { display: flex; align-items: center; gap: 8px; color: var(--dim); padding: 0 6px; }
+label.speed input { width: 90px; accent-color: var(--core); }
+#speed-out { width: 2.6em; font-variant-numeric: tabular-nums; }
+#panel { position: fixed; top: calc(16px + env(safe-area-inset-top, 0px)); right: 16px; width: 270px; max-height: calc(100% - 190px); overflow-y: auto; border-radius: 16px; padding: 14px 16px; }
+#panel dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 0 0 12px; }
+#panel dt { color: var(--dim); } #panel dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#panel p { margin: 8px 0 0; color: var(--dim); font-size: 12px; }
+#curve { width: 100%; height: auto; }
+.key i { display: inline-block; width: 14px; height: 3px; margin: 0 5px 3px 0; }
+#unsupported { position: fixed; inset: 35% 24px auto; text-align: center; }
+#panel[hidden], #unsupported[hidden] { display: none; }
+@media (max-width: 640px) {
+    header { left: 16px; }
+    #panel { top: calc(70px + env(safe-area-inset-top, 0px)); left: 16px; right: 16px; width: auto; max-height: calc(100% - 270px); }
+    #panel p { display: none; }
+    #curve { max-height: 130px; object-fit: contain; }
+}
