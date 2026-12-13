@@ -8,13 +8,29 @@
 <link rel="stylesheet" href="/static/css/planet.css">
 </head>
 <body>
-<canvas id="world" aria-label="Your planet. Drag to turn it, scroll to zoom."></canvas>
+<canvas id="world"></canvas>
+<canvas id="lines" aria-label="Your star system. Drag on empty space to launch a planet, click a planet to open it."></canvas>
 <header>
     <h1>First Light</h1>
     <div id="age">0 million years</div>
+    <button id="back" hidden>Back to system</button>
 </header>
-<aside class="glass">
-    <h2>Nova b</h2>
+<aside class="glass" id="system-panel">
+    <h2>Your star system</h2>
+    <p id="empty">No planets yet. Press on empty space near the star and drag sideways to launch one.</p>
+    <div id="planets"></div>
+    <div class="goals">
+        <b>Goals</b>
+        <ul>
+            <li id="goal-orbit">Put a planet in orbit</li>
+            <li id="goal-warm">Settle one in the warm zone</li>
+            <li id="goal-forest">Grow forests on a planet</li>
+        </ul>
+    </div>
+    <button id="clear">Start over</button>
+</aside>
+<aside class="glass" id="planet-panel" hidden>
+    <h2 id="name"></h2>
     <div class="figures">
         <div><span>Temperature</span><b id="temp">–</b></div>
         <div><span>Year length</span><b id="year">–</b></div>
@@ -28,20 +44,25 @@
         <p id="advice" role="status"></p>
     </div>
     <div class="presets">
-        <button data-preset="frozen">Start over</button>
         <button data-preset="earth">Earth-like</button>
         <button data-preset="desert">Desert</button>
         <button data-preset="lava">Lava world</button>
+        <button id="remove">Remove planet</button>
     </div>
 </aside>
-<nav class="glass" aria-label="Time">
-    <button data-speed="0" aria-pressed="false">Pause</button>
-    <button data-speed="1" aria-pressed="true">1×</button>
-    <button data-speed="5" aria-pressed="false">5×</button>
-</nav>
+<div class="dock">
+    <p id="note" role="status"></p>
+    <nav class="glass" aria-label="Time">
+        <button data-speed="0" aria-pressed="false">Pause</button>
+        <button data-speed="1" aria-pressed="true">1×</button>
+        <button data-speed="5" aria-pressed="false">5×</button>
+    </nav>
+    <p id="hint">Drag to launch a planet. Click a planet to look closer.</p>
+</div>
 <p id="loading" class="note">Creating your world…</p>
 <p id="unsupported" class="note" hidden>This browser can't draw the 3D planet. Try a recent version of Chrome, Edge or Firefox.</p>
 <script src="/static/js/climate.js"></script>
+<script src="/static/js/orbit.js"></script>
 <script src="/static/js/planet-gl.js"></script>
 <script src="/static/js/planet.js"></script>
 </body>

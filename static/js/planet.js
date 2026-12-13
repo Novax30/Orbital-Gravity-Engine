@@ -1,86 +1,298 @@
 requestAnimationFrame(() => setTimeout(() => {
     const $ = id => document.getElementById(id);
-    const canvas = $('world');
+    const canvas = $('world'), lines = $('lines'), pen = lines.getContext('2d');
     let view;
     try { view = createPlanetView(canvas); } catch (e) { console.error(e); }
     $('loading').hidden = true;
     if (!view) { $('unsupported').hidden = false; return; }
 
-    const start = { distance: 1.3, air: 0.5, water: 0.45 };
-    const PRESETS = { frozen: start, earth: { distance: 1, air: 1, water: 0.68 }, desert: { distance: 0.95, air: 0.7, water: 0.06 }, lava: { distance: 0.11, air: 1.6, water: 0.3 } };
-    const want = { ...start };          // what the sliders ask for
-    const now = { ...start };           // what is on screen, easing towards it
-    let life = 0, years = 0, speed = 1, last = 0, yaw = 0.6, pitch = 0.25, drift = 0, zoom = 1, drag = null;
-    let shown = climate(now), temp = shown.temp, cloud = shown.cloud;
+    const TILT = 0.56, MAX = 6, NAMES = ['Nova', 'Vela', 'Lyra', 'Orin', 'Mira', 'Kepi', 'Talo', 'Ira'];
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let planets = [], open = null, speed = 1, years = 0, zoom = 1, closeZoom = 1, made = 0;
+    let aim = null, drag = null, note = '', noteTime = 0, last = 0, W = 0, H = 0, dpr = 1;
+    const done = { orbit: false, warm: false, forest: false };
 
-    const sliders = ['distance', 'air', 'water'];
-    function syncSliders() {
-        for (const k of sliders) $(k).value = want[k];
-        $('distance-out').textContent = want.distance.toFixed(2) + ' AU';
-        $('air-out').textContent = want.air.toFixed(2) + ' × Earth';
-        $('water-out').textContent = Math.round(want.water * 100) + '%';
+    // Where an Earth-like planet stays between freezing and too hot
+    const warm = [];
+    for (let d = 0.6; d < 1.8; d += 0.005) { const c = climate({ distance: d, air: 1, water: 0.6 }); if (c.habitable) warm.push(d); }
+    const WARM = [warm[0], warm[warm.length - 1]];
+
+    function makePlanet(x, y, vx, vy) {
+        const i = made++;
+        const p = { x, y, vx, vy, name: NAMES[i % NAMES.length], air: 0.8, water: 0.5, life: 0, age: 0,
+            yaw: 0.6 + i * 2.1, pitch: 0.25 - (i % 3) * 0.3, drift: i, temp: 0, cloud: 0, shownAir: 0.8, shownWater: 0.5 };
+        const c = climate({ distance: lightDistance(p), air: p.air, water: p.water });
+        p.temp = c.temp; p.cloud = c.cloud; p.climate = c;
+        return p;
     }
-    for (const k of sliders) $(k).oninput = e => { want[k] = +e.target.value; syncSliders(); };
-    document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { Object.assign(want, PRESETS[b.dataset.preset]); if (b.dataset.preset === 'frozen') { life = 0; years = 0; } syncSliders(); });
+    const say = text => { note = text; noteTime = 5; };
+
+    // ---- screen positions (CSS pixels) ----
+    const wide = () => W > 800;
+    const room = () => wide() ? W - 356 : W;
+    const centre = () => ({ x: room() / 2, y: wide() ? H * 0.5 : H * 0.66 });
+    const scale = () => Math.min(room() / 4.2, H / (wide() ? 2.5 : 4.4)) * zoom;
+    const toScreen = (x, y) => ({ x: centre().x + x * scale(), y: centre().y - y * scale() * TILT });
+    const toWorld = (sx, sy) => ({ x: (sx - centre().x) / scale(), y: -(sy - centre().y) / (scale() * TILT) });
+    const size = () => Math.max(11, Math.min(30, scale() * 0.085));
+    const starSize = () => Math.max(16, scale() * 0.15);
+
+    // ---- launching ----
+    function launchVelocity() {
+        const { from, to } = aim, r = Math.hypot(from.x, from.y), pull = { x: to.x - from.x, y: to.y - from.y };
+        const circle = Math.sqrt(GM / r), side = Math.sign(from.x * pull.y - from.y * pull.x) || 1;
+        const tx = -from.y / r * side, ty = from.x / r * side;       // direction of a circular orbit
+        let vx = pull.x * 9, vy = pull.y * 9;
+        const v = Math.hypot(vx, vy);
+        // help the player: snap to a perfect circle when close to one
+        const snap = !aim.moved || (Math.abs(v - circle) / circle < 0.14 && (vx * tx + vy * ty) / v > 0.96);
+        if (snap) { vx = tx * circle; vy = ty * circle; }
+        return { vx, vy, snap };
+    }
+
+    // ---- input ----
+    const planetAt = (sx, sy) => planets.find(p => { const s = toScreen(p.x, p.y); return Math.hypot(sx - s.x, sy - s.y) < size() + 12; });
+    canvas.style.touchAction = lines.style.touchAction = 'none';
+    lines.addEventListener('pointerdown', e => {
+        if (e.button) return;
+        lines.setPointerCapture(e.pointerId);
+        if (open) { drag = { x: e.clientX, y: e.clientY }; return; }
+        const hit = planetAt(e.clientX, e.clientY);
+        if (hit) return openPlanet(hit);
+        const from = toWorld(e.clientX, e.clientY), r = Math.hypot(from.x, from.y);
+        if (r < 0.22) return say('Too close to the star. Start further out.');
+        if (r > 3) return say('Too far out. Start closer to the star.');
+        if (planets.length >= MAX) return say('This system is full. Remove a planet first.');
+        aim = { from, to: from, sx: e.clientX, sy: e.clientY, moved: false };
+    });
+    lines.addEventListener('pointermove', e => {
+        if (drag) {
+            open.yaw -= (e.clientX - drag.x) * 0.006; open.pitch = Math.max(-1.2, Math.min(1.2, open.pitch - (e.clientY - drag.y) * 0.006));
+            drag = { x: e.clientX, y: e.clientY };
+        } else if (aim) {
+            aim.to = toWorld(e.clientX, e.clientY);
+            if (Math.hypot(e.clientX - aim.sx, e.clientY - aim.sy) > 8) aim.moved = true;
+        } else lines.style.cursor = !open && planetAt(e.clientX, e.clientY) ? 'pointer' : open ? 'grab' : 'crosshair';
+    });
+    lines.addEventListener('pointerup', () => {
+        drag = null;
+        if (!aim) return;
+        const { vx, vy, snap } = launchVelocity();
+        const p = makePlanet(aim.from.x, aim.from.y, vx, vy);
+        planets.push(p);
+        if (!snap && !elements(p).bound) say(p.name + ' is too fast and will escape.');
+        aim = null; list();
+    });
+    lines.addEventListener('pointercancel', () => { drag = aim = null; });
+    lines.addEventListener('wheel', e => {
+        e.preventDefault();
+        const f = Math.exp(-Math.sign(e.deltaY) * 0.08);
+        if (open) closeZoom = Math.max(0.5, Math.min(1.9, closeZoom * f)); else zoom = Math.max(0.55, Math.min(2.4, zoom * f));
+    }, { passive: false });
+    addEventListener('keydown', e => { if (e.key === 'Escape' && open) closePlanet(); });
+
+    // ---- panels ----
+    function openPlanet(p) { open = p; aim = null; closeZoom = 1; $('system-panel').hidden = true; $('planet-panel').hidden = false; $('back').hidden = false; syncSliders(); }
+    function closePlanet() { open = null; $('system-panel').hidden = false; $('planet-panel').hidden = true; $('back').hidden = true; list(); }
+    $('back').onclick = closePlanet;
+    $('remove').onclick = () => { planets = planets.filter(p => p !== open); closePlanet(); };
+    $('clear').onclick = () => { planets = []; years = 0; made = 0; done.orbit = done.warm = done.forest = false; list(); };
     document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {
         speed = +b.dataset.speed;
         document.querySelectorAll('[data-speed]').forEach(o => o.setAttribute('aria-pressed', o === b));
     });
 
-    canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
-    canvas.addEventListener('pointermove', e => {
-        if (!drag) return;
-        yaw -= (e.clientX - drag.x) * 0.006; pitch = Math.max(-1.2, Math.min(1.2, pitch - (e.clientY - drag.y) * 0.006));
-        drag = { x: e.clientX, y: e.clientY };
+    function syncSliders() {
+        const d = lightDistance(open);
+        $('name').textContent = open.name;
+        $('distance').value = d; $('air').value = open.air; $('water').value = open.water;
+        outputs();
+    }
+    function outputs() {
+        $('distance-out').textContent = lightDistance(open).toFixed(2) + ' AU';
+        $('air-out').textContent = open.air.toFixed(2) + ' × Earth';
+        $('water-out').textContent = Math.round(open.water * 100) + '%';
+    }
+    // moving the distance slider puts the planet on a circular orbit of that size
+    $('distance').oninput = e => {
+        const d = +e.target.value, a = Math.atan2(open.y, open.x), v = Math.sqrt(GM / d);
+        const side = Math.sign(open.x * open.vy - open.y * open.vx) || 1;
+        Object.assign(open, { x: d * Math.cos(a), y: d * Math.sin(a), vx: -Math.sin(a) * v * side, vy: Math.cos(a) * v * side });
+        outputs();
+    };
+    $('air').oninput = e => { open.air = +e.target.value; outputs(); };
+    $('water').oninput = e => { open.water = +e.target.value; outputs(); };
+    document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
+        const v = { earth: [1, 1, 0.68], desert: [0.95, 0.7, 0.06], lava: [0.11, 1.6, 0.3] }[b.dataset.preset];
+        $('distance').value = v[0]; $('distance').oninput({ target: $('distance') });
+        [open.air, open.water] = [v[1], v[2]]; syncSliders();
     });
-    for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => drag = null);
-    canvas.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.5, Math.min(1.9, zoom * Math.exp(-Math.sign(e.deltaY) * 0.08))); }, { passive: false });
 
-    const spin = (a, b) => {   // rotation: tilt by b, then turn by a
+    const stageOf = life => [...STAGES].reverse().find(s => life >= s.at).name;
+    function list() {
+        const box = $('planets');
+        box.textContent = '';
+        for (const p of planets) {
+            const b = document.createElement('button');
+            b.innerHTML = '<span></span><small></small>';
+            b.onclick = () => openPlanet(p);
+            p.row = b; box.append(b);
+        }
+        $('empty').hidden = planets.length > 0;
+        rows();
+    }
+    function rows() {
+        for (const p of planets) if (p.row) {
+            p.row.firstChild.textContent = p.name;
+            p.row.lastChild.textContent = Math.round(p.temp - 273.15) + ' °C · ' + stageOf(p.life);
+        }
+        for (const k in done) $('goal-' + k).classList.toggle('done', done[k]);
+    }
+    function readout() {
+        $('age').textContent = Math.round(years).toLocaleString('en-US') + ' million years';
+        $('note').textContent = noteTime > 0 ? note : open ? '' : aim ? (launchVelocity().snap ? 'Release for a circular orbit' : 'Release to launch') : '';
+        $('hint').hidden = !!open;
+        if (!open) return rows();
+        const c = open.climate;
+        $('temp').textContent = Math.round(open.temp - 273.15) + ' °C';
+        $('year').textContent = Math.round(c.days) + ' days';
+        $('stage').textContent = stageOf(open.life);
+        $('bar').style.width = open.life + '%';
+        $('advice').textContent = c.problem || (open.life >= 100 ? 'This world is alive. Well done.' : speed ? 'Conditions are good. Life is growing.' : 'Conditions are good. Start time to let life grow.');
+        $('advice').className = c.problem ? 'bad' : 'good';
+    }
+
+    // ---- simulation ----
+    function update(dt) {
+        const ease = 1 - Math.exp(-dt * 3);
+        const passed = dt * 4 * speed;                 // millions of years of life per second
+        years += planets.length ? passed : 0;
+        noteTime -= dt;
+        if (speed) advance(planets, dt * 0.12 * speed); // orbits run on a slower clock so you can watch them
+        for (const p of [...planets]) {
+            const r = Math.hypot(p.x, p.y);
+            if (r < 0.085 || r > 6) {
+                say(p.name + (r < 0.085 ? ' fell into the star.' : ' escaped into deep space.'));
+                planets = planets.filter(q => q !== p);
+                if (open === p) closePlanet(); else list();
+                continue;
+            }
+            const c = p.climate = climate({ distance: lightDistance(p), air: p.air, water: p.water });
+            p.temp += (c.temp - p.temp) * ease; p.cloud += (c.cloud - p.cloud) * ease;
+            p.shownAir += (p.air - p.shownAir) * ease; p.shownWater += (p.water - p.shownWater) * ease;
+            p.life = Math.max(0, Math.min(c.cap, p.life + (c.habitable ? passed * 0.8 : -passed * (p.temp > 420 ? 12 : 1.2))));
+            if (!calm) { p.drift += dt * 0.008; if (!(drag && open === p)) p.yaw += dt * 0.045; }
+            const o = elements(p);
+            if (o.bound && speed) done.orbit = true;
+            if (o.bound && o.a >= WARM[0] && o.a <= WARM[1] && o.e < 0.2) done.warm = true;
+            if (p.life >= 100) done.forest = true;
+        }
+        // two planets meeting merge into one
+        for (let i = 0; i < planets.length; i++) for (let j = i + 1; j < planets.length; j++) {
+            const a = planets[i], b = planets[j];
+            if (Math.hypot(a.x - b.x, a.y - b.y) < 0.045) {
+                const keep = a.life >= b.life ? a : b, gone = keep === a ? b : a;
+                keep.vx = (a.vx + b.vx) / 2; keep.vy = (a.vy + b.vy) / 2; keep.life *= 0.3;
+                planets.splice(planets.indexOf(gone), 1);
+                say(gone.name + ' crashed into ' + keep.name + '.');
+                if (open === gone) closePlanet(); else list();
+                return;
+            }
+        }
+    }
+
+    // ---- drawing ----
+    const spin = (a, b) => {
         const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
         return [ca, 0, -sa, sa * sb, cb, ca * sb, sa * cb, -sb, ca * cb];
     };
+    const look = (p, cx, cy, radius, sun) => ({
+        cx: cx * dpr, cy: (H - cy) * dpr, uRadius: radius * dpr, sun,
+        uSea: view.seaLevel(p.climate.boiled ? 0 : p.shownWater), uWater: p.climate.boiled ? 0 : p.shownWater,
+        uTemp: p.temp, uAir: p.shownAir, uCloud: p.cloud, uLife: Math.max(0, (p.life - 40) / 60), uTime: last / 1000,
+        uSpin: spin(p.yaw, p.pitch), uCloudSpin: spin(p.yaw + p.drift, p.pitch),
+    });
 
-    function readout() {
-        const c = climate(want);
-        $('temp').textContent = Math.round(temp - 273.15) + ' °C';
-        $('year').textContent = Math.round(c.days) + ' days';
-        const stage = [...STAGES].reverse().find(s => life >= s.at);
-        $('stage').textContent = stage.name;
-        $('bar').style.width = life + '%';
-        $('advice').textContent = c.problem || (life >= 100 ? 'Your world is alive. Well done.' : speed ? 'Conditions are good. Life is growing.' : 'Conditions are good. Start time to let life grow.');
-        $('age').textContent = Math.round(years).toLocaleString('en-US') + ' million years';
-        $('advice').className = c.problem ? 'bad' : 'good';
+    function orbitPath(o) {
+        const b = o.a * Math.sqrt(1 - o.e * o.e);
+        pen.beginPath();
+        for (let i = 0; i <= 120; i++) {
+            const t = i / 120 * 2 * Math.PI, u = o.a * (Math.cos(t) - o.e), v = b * Math.sin(t);
+            const s = toScreen(u * Math.cos(o.angle) - v * Math.sin(o.angle), u * Math.sin(o.angle) + v * Math.cos(o.angle));
+            pen[i ? 'lineTo' : 'moveTo'](s.x, s.y);
+        }
+        pen.stroke();
+    }
+
+    function draw() {
+        pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+        pen.clearRect(0, 0, W, H);
+        if (open) {
+            const radius = Math.min(room() * 0.4, H * (wide() ? 0.34 : 0.22)) * closeZoom;
+            view.planet(look(open, centre().x, centre().y, radius), false);
+            return;
+        }
+        view.sky();
+        const c = centre(), k = scale(), r = size();
+        const order = [...planets].sort((a, b) => b.y - a.y);        // far ones first
+        const paint = p => {
+            const s = toScreen(p.x, p.y), d = Math.hypot(p.x, p.y);
+            view.planet(look(p, s.x, s.y, r, [-p.x / d * 0.92, -p.y / d * 0.92, 0.39]), true);
+        };
+        order.filter(p => p.y > 0).forEach(paint);
+        view.star(c.x * dpr, (H - c.y) * dpr, starSize() * dpr, calm ? 0 : last / 1000);
+        order.filter(p => p.y <= 0).forEach(paint);
+
+        // guides go on a second canvas, with holes where the bodies are
+        pen.save();
+        pen.beginPath(); pen.rect(0, 0, W, H);
+        const hole = (x, y, rad) => { pen.moveTo(x + rad, y); pen.arc(x, y, rad, 0, 2 * Math.PI); };
+        hole(c.x, c.y, starSize() * 1.1);
+        for (const p of planets) { const s = toScreen(p.x, p.y); hole(s.x, s.y, r * 1.15); }
+        pen.clip('evenodd');
+        pen.beginPath();
+        pen.ellipse(c.x, c.y, WARM[1] * k, WARM[1] * k * TILT, 0, 0, 2 * Math.PI);
+        pen.ellipse(c.x, c.y, WARM[0] * k, WARM[0] * k * TILT, 0, 0, 2 * Math.PI);
+        pen.fillStyle = 'rgba(79,214,160,0.15)'; pen.fill('evenodd');
+        pen.strokeStyle = 'rgba(150,170,235,0.45)'; pen.lineWidth = 1.2;
+        for (const p of planets) { const o = elements(p); if (o.bound) orbitPath(o); }
+        pen.restore();
+
+        pen.textAlign = 'center'; pen.font = '13px Inter, system-ui, sans-serif';
+        pen.fillStyle = '#9af0cc'; pen.fillText('Warm zone', c.x, c.y + WARM[1] * k * TILT + 17);
+        pen.fillStyle = '#fff';
+        for (const p of planets) { const s = toScreen(p.x, p.y); pen.fillText(p.name, s.x, s.y + r + 18); }
+
+        if (aim) {                                  // predicted path
+            const { vx, vy, snap } = launchVelocity();
+            const ghost = { x: aim.from.x, y: aim.from.y, vx, vy };
+            pen.fillStyle = snap ? '#9af0cc' : '#ffc277';
+            for (let i = 0; i < 110; i++) {
+                advance([ghost], 0.014);
+                if (Math.hypot(ghost.x, ghost.y) < 0.1) break;
+                const s = toScreen(ghost.x, ghost.y);
+                pen.beginPath(); pen.arc(s.x, s.y, 2, 0, 2 * Math.PI); pen.fill();
+            }
+            const s = toScreen(aim.from.x, aim.from.y);
+            pen.strokeStyle = '#fff'; pen.beginPath(); pen.arc(s.x, s.y, r, 0, 2 * Math.PI); pen.stroke();
+        }
     }
 
     function frame(time) {
         const dt = Math.min(0.1, (time - last) / 1000 || 0.016); last = time;
-        const ease = 1 - Math.exp(-dt * 3);
-        for (const k of sliders) now[k] += (want[k] - now[k]) * ease;
-        shown = climate(now);
-        temp += (shown.temp - temp) * ease; cloud += (shown.cloud - cloud) * ease;
-        // one second is 4 million years at 1×
-        const passed = dt * 4 * speed;
-        years += passed;
-        life = Math.max(0, Math.min(shown.cap, life + (shown.habitable ? passed * 0.8 : -passed * (temp > 420 ? 12 : 1.2))));
-        if (!drag && !matchMedia('(prefers-reduced-motion: reduce)').matches) { yaw += dt * 0.045; drift += dt * 0.008; }
-
-        const dpr = Math.min(devicePixelRatio || 1, 1.5);
-        const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
-        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-        const wide = canvas.clientWidth > 800;
-        const room = wide ? w - 356 * dpr : w;
-        view.draw({
-            cx: room / 2, cy: wide ? h * 0.5 : h * 0.68,
-            uRadius: Math.min(room * 0.4, h * (wide ? 0.34 : 0.22)) * zoom,
-            uSea: view.seaLevel(shown.boiled ? 0 : now.water), uWater: shown.boiled ? 0 : now.water,
-            uTemp: temp, uAir: now.air, uCloud: cloud, uLife: Math.max(0, (life - 40) / 60), uTime: time / 1000,
-            uSpin: spin(yaw, pitch), uCloudSpin: spin(yaw + drift, pitch),
-        });
+        dpr = Math.min(devicePixelRatio || 1, 1.5);
+        W = canvas.clientWidth; H = canvas.clientHeight;
+        for (const c of [canvas, lines]) {
+            const w = Math.round(W * dpr), h = Math.round(H * dpr);
+            if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+        }
+        update(dt);
+        draw();
         readout();
         if (!window.PLANET_MANUAL) requestAnimationFrame(frame);
     }
-    window.planet = { want, now, frame, set: v => { Object.assign(want, v); Object.assign(now, v); temp = climate(now).temp; cloud = climate(now).cloud; syncSliders(); }, setLife: v => life = v };
-    syncSliders();
+
+    window.planet = { frame, list: () => planets, open: openPlanet, close: closePlanet, screen: toScreen, done };
+    list();
     frame(0);
 }, 30));
