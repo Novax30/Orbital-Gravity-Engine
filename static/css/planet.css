@@ -1,0 +1,37 @@
+/* A single dark look: this is space in any theme */
+:root { --bg: #02030a; --glass: rgba(9, 13, 30, 0.62); --line: rgba(190, 205, 255, 0.16); --text: #e9ecf8; --dim: #a3abc9; --sun: #ffb45c; --life: #4fd6a0; --bad: #ffad8f; color-scheme: dark; }
+html, body { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, sans-serif; }
+#world { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#world:active { cursor: grabbing; }
+.glass { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-radius: 18px; }
+header { position: fixed; top: 20px; left: 24px; pointer-events: none; text-shadow: 0 1px 14px #000; }
+h1 { margin: 0; font: 600 28px/1.1 'Space Grotesk', system-ui, sans-serif; }
+#age { color: var(--dim); font-variant-numeric: tabular-nums; }
+aside { position: fixed; top: 16px; right: 16px; bottom: 16px; width: 324px; box-sizing: border-box; padding: 20px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+h2 { margin: 0; font: 600 20px 'Space Grotesk', system-ui, sans-serif; }
+.figures { display: flex; justify-content: space-between; }
+.figures span { display: block; color: var(--dim); }
+.figures b { font: 500 26px 'Space Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+label { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+label output { color: var(--dim); font-variant-numeric: tabular-nums; }
+input[type=range] { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--sun); }
+.life { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.life .row { display: flex; justify-content: space-between; font-weight: 600; }
+#stage { color: var(--life); }
+.track { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); overflow: hidden; }
+#bar { height: 100%; width: 0; background: var(--life); }
+#advice { margin: 0; min-height: 2.9em; } .bad { color: var(--bad); } .good { color: var(--life); }
+button { font: inherit; color: var(--text); background: rgba(255,255,255,0.05); border: 1px solid var(--line); border-radius: 10px; min-height: 40px; padding: 0 14px; cursor: pointer; }
+button:hover { border-color: var(--sun); }
+button[aria-pressed=true] { background: var(--sun); color: #170d02; border-color: var(--sun); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+.presets { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+nav { position: fixed; bottom: 20px; left: calc((100% - 340px) / 2); transform: translateX(-50%); display: flex; gap: 6px; padding: 6px; }
+.note { position: fixed; top: 46%; left: 0; right: 0; text-align: center; margin: 0; padding: 0 24px; pointer-events: none; }
+.note[hidden] { display: none; }
+@media (max-width: 800px) {
+    header { left: 16px; top: 12px; }
+    aside { top: 70px; bottom: auto; left: 16px; right: 16px; width: auto; max-height: 45%; padding: 14px; gap: 10px; }
+    nav { left: 50%; bottom: 12px; }
+}

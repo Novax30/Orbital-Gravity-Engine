@@ -695,6 +695,10 @@ def index():
 def galaxy():
     return app.send_static_file('galaxy.html')
 
+@app.route('/planet')
+def planet():
+    return app.send_static_file('planet.html')
+
 if __name__ == '__main__':
     app.run(debug=True, port=8080)
 
