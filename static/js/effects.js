@@ -24,7 +24,7 @@ function createEffects() {
                 d.age += dt;
                 for (let i = 0; i < n; i++) {
                     const r3 = Math.max(0.002, Math.pow(d.x * d.x + d.y * d.y, 1.5));
-                    d.vx -= GM * d.x / r3 * h; d.vy -= GM * d.y / r3 * h; d.x += d.vx * h; d.y += d.vy * h;
+                    d.vx -= starGM() * d.x / r3 * h; d.vy -= starGM() * d.y / r3 * h; d.x += d.vx * h; d.y += d.vy * h;
                 }
                 if (n) { d.trail.push([d.x, d.y]); if (d.trail.length > 6) d.trail.shift(); }
                 if (Math.hypot(d.x, d.y) < 0.085) d.age = d.life;

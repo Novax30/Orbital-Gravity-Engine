@@ -1,11 +1,14 @@
 // Real Newtonian orbits. Distances in AU, time in years, the star has one Sun's mass.
 const GM = 4 * Math.PI * Math.PI;
 const PLANET_GM = GM * 3e-6;            // each planet pulls like one Earth
+let starPull = 1;                        // share of the star's mass still there
+const setStarPull = value => { starPull = value; };
+const starGM = () => GM * starPull;
 
 function accelerate(bodies) {
     for (const b of bodies) {
         const r3 = Math.pow(b.x * b.x + b.y * b.y, 1.5);
-        b.ax = -GM * b.x / r3; b.ay = -GM * b.y / r3;
+        b.ax = -starGM() * b.x / r3; b.ay = -starGM() * b.y / r3;
     }
     for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
         const a = bodies[i], b = bodies[j], dx = b.x - a.x, dy = b.y - a.y;
@@ -27,9 +30,10 @@ function advance(bodies, years) {
 
 // Shape of the orbit a body is on right now
 function elements({ x, y, vx, vy }) {
+    const mu = starGM();
     const r = Math.hypot(x, y), v2 = vx * vx + vy * vy, rv = x * vx + y * vy;
-    const ex = ((v2 - GM / r) * x - rv * vx) / GM, ey = ((v2 - GM / r) * y - rv * vy) / GM;
-    const e = Math.hypot(ex, ey), a = 1 / (2 / r - v2 / GM);
+    const ex = ((v2 - mu / r) * x - rv * vx) / mu, ey = ((v2 - mu / r) * y - rv * vy) / mu;
+    const e = Math.hypot(ex, ey), a = 1 / (2 / r - v2 / mu);
     return { a, e, angle: Math.atan2(ey, ex), bound: a > 0 && e < 1 };
 }
 

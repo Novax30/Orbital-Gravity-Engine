@@ -10,7 +10,8 @@ requestAnimationFrame(() => setTimeout(() => {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     let planets = [], open = null, speed = 1, years = 0, zoom = 1, closeZoom = 1, made = 0;
     let aim = null, drag = null, note = '', noteTime = 0, last = 0, W = 0, H = 0, dpr = 1;
-    const done = { orbit: false, warm: false, forest: false };
+    const done = { orbit: false, warm: false, forest: false, death: false };
+    let star = createStar('sun');
     const effects = createEffects();
     let slow = 0, shake = 0;
 
@@ -23,11 +24,16 @@ requestAnimationFrame(() => setTimeout(() => {
         const i = made++;
         const p = { x, y, vx, vy, name: NAMES[i % NAMES.length], air: 0.8, water: 0.5, life: 0, age: 0, mass: 1, heat: 0,
             yaw: 0.6 + i * 2.1, pitch: 0.25 - (i % 3) * 0.3, drift: i, temp: 0, cloud: 0, shownAir: 0.8, shownWater: 0.5 };
-        const c = climate({ distance: lightDistance(p), air: p.air, water: p.water });
+        const c = weather(p);
         p.temp = c.temp; p.cloud = c.cloud; p.climate = c;
         return p;
     }
-    const say = text => { note = text; noteTime = 5; };
+    const say = text => { note = text; noteTime = 6; };
+    const unit = () => Math.sqrt(star.kind.light);                 // AU in one screen unit
+    const seen = p => lightDistance(p) / Math.sqrt(star.light());   // same starlight around the steady star
+    const weather = p => climate({ distance: seen(p), air: p.air, water: p.water });
+    const yearDays = p => { const o = elements(p); return o.bound ? 365.25 * Math.sqrt(Math.pow(o.a * unit(), 3) / (star.kind.mass * star.pull())) : NaN; };
+    const nice = v => v >= 100 ? Math.round(v).toLocaleString('en-US') : v >= 10 ? v.toFixed(1) : v.toFixed(2);
 
     // ---- screen positions (CSS pixels) ----
     const wide = () => W > 800;
@@ -37,13 +43,13 @@ requestAnimationFrame(() => setTimeout(() => {
     const toScreen = (x, y) => ({ x: centre().x + x * scale(), y: centre().y - y * scale() * TILT });
     const toWorld = (sx, sy) => ({ x: (sx - centre().x) / scale(), y: -(sy - centre().y) / (scale() * TILT) });
     const size = () => Math.max(11, Math.min(30, scale() * 0.085));
-    const starSize = () => Math.max(16, scale() * 0.15);
+    const starSize = () => Math.max(star.phase === 'neutron' ? 5 : 8, star.radius() * scale() * 1.36);
     const bulk = p => size() * Math.min(1.5, Math.cbrt(p.mass));    // merged planets are bigger
 
     // ---- launching ----
     function launchVelocity() {
         const { from, to } = aim, r = Math.hypot(from.x, from.y), pull = { x: to.x - from.x, y: to.y - from.y };
-        const circle = Math.sqrt(GM / r), side = Math.sign(from.x * pull.y - from.y * pull.x) || 1;
+        const circle = Math.sqrt(starGM() / r), side = Math.sign(from.x * pull.y - from.y * pull.x) || 1;
         const tx = -from.y / r * side, ty = from.x / r * side;       // direction of a circular orbit
         let vx = pull.x * 9, vy = pull.y * 9;
         const v = Math.hypot(vx, vy);
@@ -63,7 +69,7 @@ requestAnimationFrame(() => setTimeout(() => {
         const hit = planetAt(e.clientX, e.clientY);
         if (hit) return openPlanet(hit);
         const from = toWorld(e.clientX, e.clientY), r = Math.hypot(from.x, from.y);
-        if (r < 0.22) return say('Too close to the star. Start further out.');
+        if (r < star.radius() + 0.11) return say('Too close to the star. Start further out.');
         if (r > 3) return say('Too far out. Start closer to the star.');
         if (planets.length >= MAX) return say('This system is full. Remove a planet first.');
         aim = { from, to: from, sx: e.clientX, sy: e.clientY, moved: false };
@@ -99,7 +105,24 @@ requestAnimationFrame(() => setTimeout(() => {
     function closePlanet() { open = null; $('system-panel').hidden = false; $('planet-panel').hidden = true; $('back').hidden = true; list(); }
     $('back').onclick = closePlanet;
     $('remove').onclick = () => { planets = planets.filter(p => p !== open); closePlanet(); };
-    $('clear').onclick = () => { effects.clear(); planets = []; years = 0; made = 0; done.orbit = done.warm = done.forest = false; list(); };
+    function restart(type) {
+        star = createStar(type); setStarPull(1);
+        effects.clear(); planets = []; years = 0; made = 0; noteTime = 0; list(); starCard();
+    }
+    $('clear').onclick = () => { done.orbit = done.warm = done.forest = done.death = false; restart(star.type); };
+    document.querySelectorAll('[data-star]').forEach(b => b.onclick = () => restart(b.dataset.star));
+    $('skip').onclick = () => { if (star.skip()) say(star.fact()); };
+    function starCard() {
+        document.querySelectorAll('[data-star]').forEach(b => b.setAttribute('aria-pressed', b.dataset.star === star.type));
+        const k = star.kind;
+        $('star-name').textContent = star.name();
+        $('star-mass').textContent = star.phase !== 'main' ? '' : k.mass + (k.mass === 1 ? ' Sun' : ' Suns') + ' of mass · ' + (k.light >= 1 ? k.light.toLocaleString('en-US') : k.light) + '× light';
+        $('star-fact').textContent = star.fact();
+        const span = v => v >= 1000 ? (v / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' billion' : v.toFixed(v < 100 ? 1 : 0) + ' million';
+        $('star-age').textContent = star.dead() ? '' : 'Age ' + span(star.age) + (k.old && star.phase === 'main' ? ' of ' + span(k.life) + ' years' : ' years');
+        $('star-bar').style.width = Math.min(100, star.age / k.life * 100) + '%';
+        $('skip').hidden = !star.canAge();
+    }
     document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {
         speed = +b.dataset.speed;
         document.querySelectorAll('[data-speed]').forEach(o => o.setAttribute('aria-pressed', o === b));
@@ -108,17 +131,17 @@ requestAnimationFrame(() => setTimeout(() => {
     function syncSliders() {
         const d = lightDistance(open);
         $('name').textContent = open.name;
-        $('distance').value = d; $('air').value = open.air; $('water').value = open.water;
+        $('distance').value = Math.min(2.2, d); $('air').value = open.air; $('water').value = open.water;
         outputs();
     }
     function outputs() {
-        $('distance-out').textContent = lightDistance(open).toFixed(2) + ' AU';
+        $('distance-out').textContent = nice(lightDistance(open) * unit()) + ' AU';
         $('air-out').textContent = open.air.toFixed(2) + ' × Earth';
         $('water-out').textContent = Math.round(open.water * 100) + '%';
     }
     // moving the distance slider puts the planet on a circular orbit of that size
     $('distance').oninput = e => {
-        const d = +e.target.value, a = Math.atan2(open.y, open.x), v = Math.sqrt(GM / d);
+        const d = +e.target.value, a = Math.atan2(open.y, open.x), v = Math.sqrt(starGM() / d);
         const side = Math.sign(open.x * open.vy - open.y * open.vx) || 1;
         Object.assign(open, { x: d * Math.cos(a), y: d * Math.sin(a), vx: -Math.sin(a) * v * side, vy: Math.cos(a) * v * side });
         outputs();
@@ -126,7 +149,7 @@ requestAnimationFrame(() => setTimeout(() => {
     $('air').oninput = e => { open.air = +e.target.value; outputs(); };
     $('water').oninput = e => { open.water = +e.target.value; outputs(); };
     document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
-        const v = { earth: [1, 1, 0.68], desert: [0.95, 0.7, 0.06], lava: [0.11, 1.6, 0.3] }[b.dataset.preset];
+        const v = { earth: [1, 1, 0.68], desert: [0.95, 0.7, 0.06], lava: [Math.max(0.11, star.radius() + 0.02), 1.6, 0.3] }[b.dataset.preset];
         $('distance').value = v[0]; $('distance').oninput({ target: $('distance') });
         [open.air, open.water] = [v[1], v[2]]; syncSliders();
     });
@@ -155,10 +178,11 @@ requestAnimationFrame(() => setTimeout(() => {
         $('age').textContent = Math.round(years).toLocaleString('en-US') + ' million years';
         $('note').textContent = noteTime > 0 ? note : open ? '' : aim ? (launchVelocity().snap ? 'Release for a circular orbit' : 'Release to launch') : '';
         $('hint').hidden = !!open;
+        starCard();
         if (!open) return rows();
-        const c = open.climate;
+        const c = open.climate, days = yearDays(open);
         $('temp').textContent = Math.round(open.temp - 273.15) + ' °C';
-        $('year').textContent = Math.round(c.days) + ' days';
+        $('year').textContent = isNaN(days) ? 'Drifting' : days > 730 ? nice(days / 365.25) + ' years' : Math.round(days) + ' days';
         $('stage').textContent = stageOf(open.life);
         $('bar').style.width = open.life + '%';
         $('advice').textContent = c.problem || (open.life >= 100 ? 'This world is alive. Well done.' : speed ? 'Conditions are good. Life is growing.' : 'Conditions are good. Start time to let life grow.');
@@ -176,9 +200,9 @@ requestAnimationFrame(() => setTimeout(() => {
         if (gone.includes(open)) closePlanet(); else list();
     }
     function collisions() {
-        for (const p of planets) if (Math.hypot(p.x, p.y) < 0.11) {
+        for (const p of planets) if (Math.hypot(p.x, p.y) < star.radius()) {
             crash('star', p.x, p.y, p.vx, p.vy);
-            say(p.name + ' fell into the star.');
+            say(star.phase === 'old' ? p.name + ' was swallowed by the swelling star.' : p.name + ' fell into the star.');
             return remove([p]);
         }
         for (let i = 0; i < planets.length; i++) for (let j = i + 1; j < planets.length; j++) {
@@ -203,12 +227,28 @@ requestAnimationFrame(() => setTimeout(() => {
         }
     }
 
+    function starEvent(event) {
+        if (event === 'old') say(star.fact());
+        if (event === 'nebula') say('The star is shedding its outer layers.');
+        if (event === 'whitedwarf') { done.death = true; say('Only a white dwarf is left.'); }
+        if (event === 'supernova') {
+            done.death = true;
+            say('Supernova! The blast strips the air from every planet.');
+            if (open) closePlanet();               // step back so the explosion can be seen
+            for (const p of planets) Object.assign(p, { air: p.air * 0.05, shownAir: p.air * 0.05, life: 0, heat: 1400 });
+            slow = 2.5; shake = calm ? 0 : 1.3;
+        }
+    }
+
     // ---- simulation ----
     function update(dt) {
         const ease = 1 - Math.exp(-dt * 3);
-        const passed = dt * 4 * speed;                 // millions of years of life per second
-        years += planets.length ? passed : 0;
         noteTime -= dt;
+        // the star ages first; its death changes everything around it
+        const { passed, event } = star.update(dt, speed, planets.length > 0);   // millions of years
+        years += planets.length ? passed : 0;
+        setStarPull(star.pull());
+        if (event) starEvent(event);
         slow -= dt; shake = Math.max(0, shake - dt * 2.5);
         const moved = dt * 0.12 * speed * (slow > 0 ? 0.5 : 1);   // slow motion just after a crash
         const steps = Math.ceil(moved / 0.002);                   // orbits run on a slower clock so you can watch them
@@ -222,15 +262,17 @@ requestAnimationFrame(() => setTimeout(() => {
                 if (open === p) closePlanet(); else list();
                 continue;
             }
-            const c = p.climate = climate({ distance: lightDistance(p), air: p.air, water: p.water });
+            const c = p.climate = weather(p);
             p.heat *= Math.exp(-dt / 5);                      // impact heat slowly radiates away
             p.temp += (c.temp + p.heat - p.temp) * ease; p.cloud += (c.cloud - p.cloud) * ease;
             p.shownAir += (p.air - p.shownAir) * ease; p.shownWater += (p.water - p.shownWater) * ease;
-            p.life = Math.max(0, Math.min(c.cap, p.life + (c.habitable ? passed * 0.8 : -passed * (p.temp > 420 ? 12 : 1.2))));
+            const lived = Math.min(passed, dt * speed * 4);    // life has its own pace, however fast the star ages
+            p.life = Math.max(0, Math.min(c.cap, p.life + (c.habitable ? lived * 0.8 : -lived * (p.temp > 420 ? 12 : 1.2))));
             if (!calm) { p.drift += dt * 0.008; if (!(drag && open === p)) p.yaw += dt * 0.045; }
             const o = elements(p);
             if (o.bound && speed) done.orbit = true;
-            if (o.bound && o.a >= WARM[0] && o.a <= WARM[1] && o.e < 0.2) done.warm = true;
+            const zone = Math.sqrt(star.light());
+            if (o.bound && !star.dead() && o.a >= WARM[0] * zone && o.a <= WARM[1] * zone && o.e < 0.2) done.warm = true;
             if (p.life >= 100) done.forest = true;
         }
     }
@@ -278,28 +320,32 @@ requestAnimationFrame(() => setTimeout(() => {
             view.planet(look(p, s.x, s.y, bulk(p), [-p.x / d * 0.92, -p.y / d * 0.92, 0.39]), true);
         };
         order.filter(p => p.y > 0).forEach(paint);
-        view.star(c.x * dpr, (H - c.y) * dpr, starSize() * dpr, calm ? 0 : last / 1000);
+        if (star.phase !== 'blackhole') view.star(c.x * dpr, (H - c.y) * dpr, starSize() * dpr, calm ? 0 : last / 1000, star.look());
         order.filter(p => p.y <= 0).forEach(paint);
 
         // guides go on a second canvas, with holes where the bodies are
         pen.save();
         pen.beginPath(); pen.rect(0, 0, W, H);
         const hole = (x, y, rad) => { pen.moveTo(x + rad, y); pen.arc(x, y, rad, 0, 2 * Math.PI); };
-        hole(c.x, c.y, starSize() * 1.1);
+        hole(c.x, c.y, starSize() * (star.phase === 'blackhole' ? 3.4 : 1.1));
         for (const p of planets) { const s = toScreen(p.x, p.y); hole(s.x, s.y, bulk(p) * 1.15); }
         pen.clip('evenodd');
-        pen.beginPath();
-        pen.ellipse(c.x, c.y, WARM[1] * k, WARM[1] * k * TILT, 0, 0, 2 * Math.PI);
-        pen.ellipse(c.x, c.y, WARM[0] * k, WARM[0] * k * TILT, 0, 0, 2 * Math.PI);
-        pen.fillStyle = 'rgba(79,214,160,0.15)'; pen.fill('evenodd');
+        const zone = Math.sqrt(star.light()), near = WARM[0] * zone * k, far = WARM[1] * zone * k;
+        if (!star.dead() && zone > 0.2) {
+            pen.beginPath();
+            pen.ellipse(c.x, c.y, far, far * TILT, 0, 0, 2 * Math.PI);
+            pen.ellipse(c.x, c.y, near, near * TILT, 0, 0, 2 * Math.PI);
+            pen.fillStyle = 'rgba(79,214,160,0.15)'; pen.fill('evenodd');
+        }
         pen.strokeStyle = 'rgba(150,170,235,0.45)'; pen.lineWidth = 1.2;
         for (const p of planets) { const o = elements(p); if (o.bound) orbitPath(o); }
         pen.restore();
 
+        drawStar(pen, star, c.x, c.y, { radius: starSize(), unit: k, calm }, TILT, calm ? 0 : last / 1000, W, H);
         effects.draw(pen, toScreen, size(), TILT);
 
         pen.textAlign = 'center'; pen.font = '13px Inter, system-ui, sans-serif';
-        pen.fillStyle = '#9af0cc'; pen.fillText('Warm zone', c.x, c.y + WARM[1] * k * TILT + 17);
+        pen.fillStyle = '#9af0cc'; if (!star.dead() && zone > 0.2) pen.fillText('Warm zone', c.x, c.y + far * TILT + 17);
         pen.fillStyle = '#fff';
         for (const p of planets) { const s = toScreen(p.x, p.y); pen.fillText(p.name, s.x, s.y + bulk(p) + 18); }
 
@@ -332,7 +378,8 @@ requestAnimationFrame(() => setTimeout(() => {
         if (!window.PLANET_MANUAL) requestAnimationFrame(frame);
     }
 
-    window.planet = { frame, list: () => planets, open: openPlanet, close: closePlanet, screen: toScreen, done };
+    window.planet = { frame, star: () => star, list: () => planets, open: openPlanet, close: closePlanet, screen: toScreen, done };
     list();
+    starCard();
     frame(0);
 }, 30));

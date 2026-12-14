@@ -180,6 +180,7 @@ void main() {
 const STAR_FS = `#version 300 es
 precision highp float; precision highp int;
 uniform vec2 uCentre; uniform float uRadius, uTime;
+uniform vec3 uLow, uMid, uHigh, uGlow;
 out vec4 o;
 ${NOISE}
 void main() {
@@ -187,13 +188,13 @@ void main() {
     float r = length(p), a = atan(p.y, p.x);
     float rays = fbm(vec3(cos(a) * 4.0, sin(a) * 4.0, r * 0.4 - uTime * 0.08), 5);
     float out_ = max(r - 1.0, 0.0);
-    vec3 glow = vec3(1.0, 0.46, 0.13) * (exp(-out_ / 0.12) * 0.9 + exp(-out_ / 0.6) * 0.5 * rays * rays + 0.04 / (1.0 + out_ * out_)) * clamp((6.0 - r) / 3.0, 0.0, 1.0);
+    vec3 glow = uGlow * (exp(-out_ / 0.12) * 0.9 + exp(-out_ / 0.6) * 0.5 * rays * rays + 0.04 / (1.0 + out_ * out_)) * clamp((6.0 - r) / 3.0, 0.0, 1.0);
     float cover = clamp((1.0 - r) * uRadius + 0.5, 0.0, 1.0);
     vec3 n = vec3(p, sqrt(max(1.0 - r * r, 0.0)));
     float grain = fbm(n * 11.0 + uTime * 0.12, 5);
     float t = clamp(0.5 + (grain - 0.5) * 2.6, 0.0, 1.0);
-    vec3 face = mix(vec3(0.85, 0.22, 0.01), vec3(1.0, 0.62, 0.08), smoothstep(0.1, 0.55, t));
-    face = mix(face, vec3(1.0, 0.93, 0.62), smoothstep(0.55, 0.95, t)) * (0.55 + 0.45 * sqrt(n.z));
+    vec3 face = mix(uLow, uMid, smoothstep(0.1, 0.55, t));
+    face = mix(face, uHigh, smoothstep(0.55, 0.95, t)) * (0.55 + 0.45 * sqrt(n.z));
     o = vec4(face * cover + glow * (1.0 - cover), cover);
 }`;
 
@@ -274,11 +275,12 @@ function createPlanetView(canvas) {
         },
         // The starry background for the whole screen
         sky() { this.planet({ cx: -9999, cy: -9999, uRadius: 1, uSea: 0, uTemp: 288, uAir: 0, uCloud: 0, uLife: 0, uTime: 0, uWater: 0, uSpin: IDENTITY, uCloudSpin: IDENTITY }, false); },
-        star(cx, cy, radius, time) {
+        star(cx, cy, radius, time, colours) {
             const { prog, u } = star;
             scissor(cx, cy, radius * 6);
             gl.useProgram(prog);
             gl.uniform2f(u.uCentre, cx, cy); gl.uniform1f(u.uRadius, radius); gl.uniform1f(u.uTime, time);
+            gl.uniform3fv(u.uLow, colours.low); gl.uniform3fv(u.uMid, colours.mid); gl.uniform3fv(u.uHigh, colours.high); gl.uniform3fv(u.uGlow, colours.glow);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
             gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
         },
