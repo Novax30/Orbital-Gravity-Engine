@@ -203,8 +203,9 @@ requestAnimationFrame(() => setTimeout(() => {
         $('year').textContent = isNaN(days) ? 'Drifting' : days > 730 ? nice(days / 365.25) + ' years' : Math.round(days) + ' days';
         $('stage').textContent = stageOf(open.life);
         $('bar').style.width = open.life + '%';
-        $('advice').textContent = (star.kind.feeding ? 'Radiation from the black hole is boiling this planet away.' : c.problem) || (open.life >= 100 ? 'This world is alive. Well done.' : speed ? 'Conditions are good. Life is growing.' : 'Conditions are good. Start time to let life grow.');
-        $('advice').className = c.problem || star.kind.feeding ? 'bad' : 'good';
+        const dark = star.dead() && star.phase !== 'whitedwarf';
+        $('advice').textContent = (star.kind.feeding ? 'Radiation from the black hole is boiling this planet away.' : dark ? 'No starlight reaches this planet, so it is frozen. Life cannot grow here.' : c.problem) || (open.life >= 100 ? 'This world is alive. Well done.' : speed ? 'Conditions are good. Life is growing.' : 'Conditions are good. Start time to let life grow.');
+        $('advice').className = c.problem || dark || star.kind.feeding ? 'bad' : 'good';
     }
 
     // ---- crashes ----
@@ -221,8 +222,8 @@ requestAnimationFrame(() => setTimeout(() => {
         for (const p of planets) if (Math.hypot(p.x, p.y) < star.radius()) {
             if (star.phase === 'blackhole') {
                 crash('tidal', p.x, p.y, p.vx, p.vy);
-                star.feed = 1;
-                say('The black hole\'s tides tore ' + p.name + ' apart.');
+                star.swallow();
+                say(p.name + ' crossed the red circle and was torn apart. The hole flares as it feeds.');
                 return remove([p]);
             }
             crash('star', p.x, p.y, p.vx, p.vy);
@@ -300,6 +301,7 @@ requestAnimationFrame(() => setTimeout(() => {
                 effects.boil(p.x, p.y, p.vx, p.vy, Math.min(5, Math.ceil(lost * 90)));
                 if (p.mass <= 0.25) {
                     effects.add('tidal', p.x, p.y, p.vx, p.vy);
+                    star.swallow();
                     say(p.name + ' crumbled and boiled away in the radiation.');
                     planets = planets.filter(q => q !== p);
                     if (open === p) closePlanet(); else list();
@@ -390,7 +392,16 @@ requestAnimationFrame(() => setTimeout(() => {
         for (const p of planets) { const o = elements(p); if (o.bound) orbitPath(o); }
         pen.restore();
 
-        drawStar(pen, star, c.x, c.y, { radius: starSize(), unit: k, calm }, TILT, calm ? 0 : last / 1000, W, H);
+        if (star.phase === 'blackhole') {                  // inside this line, tides beat a planet's own gravity
+            const edge = star.radius() * k;
+            pen.save();
+            pen.setLineDash([6, 6]); pen.strokeStyle = 'rgba(255, 110, 100, 0.85)'; pen.lineWidth = 1.5;
+            pen.beginPath(); pen.ellipse(c.x, c.y, edge, edge * TILT, 0, 0, 2 * Math.PI); pen.stroke();
+            pen.font = '12px Inter, system-ui, sans-serif'; pen.textAlign = 'center'; pen.fillStyle = '#ff9a90';
+            pen.fillText('Torn apart inside', c.x, c.y + Math.max(edge * TILT, k * 0.12) + 16);
+            pen.restore();
+        }
+        drawStar(pen, star, c.x, c.y, { radius: starSize(), unit: k, hole: k * 0.032 * 2.6, calm }, TILT, calm ? 0 : last / 1000, W, H);
         effects.draw(pen, toScreen, size(), TILT);
 
         pen.textAlign = 'center'; pen.font = '13px Inter, system-ui, sans-serif';

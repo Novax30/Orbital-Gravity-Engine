@@ -28,7 +28,7 @@ const STARS = {
         end: 'collapse', remnant: 'blackhole', left: 20 },
     feeding: { label: 'Feeding black hole', mass: 10, light: 1, life: Infinity, rate: 50, radius: 0.22, left: 10, remnant: 'blackhole',
         feeding: 30000, look: { ...BLUE, grain: 10, spots: 0 }, shine: [1.3, 0.98, 0.74],
-        fact: 'Gas falling in glows as brightly as 30,000 Suns. That radiation boils nearby planets away.' },
+        fact: 'Its glowing gas is as bright as 30,000 Suns and boils planets away, even outside the red circle.' },
     quiet: { label: 'Quiet black hole', mass: 10, light: 1, life: Infinity, rate: 50, radius: 0.22, left: 10, remnant: 'blackhole',
         look: { ...BLUE, grain: 10, spots: 0 }, shine: [1, 1, 1], fact: '' },
 };
@@ -38,13 +38,13 @@ const REMNANTS = {
     neutron: { name: 'Neutron star (pulsar)', light: 1e-6, radius: 0.035, shine: [0.025, 0.035, 0.07], look: { ...BLUE, grain: 9, spots: 0 },
         fact: 'A city-sized spinning core. 86% of the mass was blown away at once, so nothing can hold the planets.' },
     blackhole: { name: 'Black hole', light: 1e-6, radius: 0.22, shine: [0.012, 0.016, 0.03], look: { ...BLUE, grain: 9, spots: 0 },
-        fact: 'With no gas to swallow it gives off no light. Far-off planets can orbit it in the dark, but tides tear close ones apart.' },
+        fact: 'It gives off no light. Planets outside the red circle orbit safely in the dark. Cross the circle and tides tear them apart.' },
 };
 const NEBULA_SECONDS = 20, SUN_LEFT = 0.54;
 
 function createStar(type) {
     const kind = STARS[type];
-    const s = { type, kind, phase: kind.remnant === 'blackhole' && !kind.old ? 'blackhole' : 'main', age: 0, t: 0, since: 0, feed: kind.feeding ? 0.8 : type === 'supergiant' ? 0.6 : 0 };
+    const s = { type, kind, phase: kind.remnant === 'blackhole' && !kind.old ? 'blackhole' : 'main', age: 0, t: 0, since: 0, swallowed: 99, feed: kind.feeding ? 0.8 : type === 'supergiant' ? 0.6 : 0 };
     const mix = (a, b, p) => a + (b - a) * p;
     const swell = () => s.phase === 'old' ? Math.min(1, s.t / (kind.old.seconds * 0.8)) : 0;
 
@@ -64,7 +64,7 @@ function createStar(type) {
             if (s.phase === 'old') return blend(kind.shine, kind.old.shine, swell());
             if (s.phase === 'nebula') return blend(kind.old.shine, REMNANTS.whitedwarf.shine, Math.min(1, s.t / NEBULA_SECONDS));
             if (kind.feeding) return kind.shine;
-            if (s.phase === 'blackhole') return REMNANTS.blackhole.shine;
+            if (s.phase === 'blackhole') return REMNANTS.blackhole.shine.map((v, i) => v + s.flare() * [0.9, 0.85, 0.8][i]);
             return REMNANTS[s.phase].shine;
         },
         radius() {
@@ -91,15 +91,18 @@ function createStar(type) {
             }
             return REMNANTS[s.phase].look;
         },
-        name: () => kind.feeding ? kind.label : s.phase === 'main' ? kind.label + (type === 'sun' ? ' star' : '') : s.phase === 'old' ? kind.old.name : s.phase === 'nebula' ? 'Planetary nebula' : REMNANTS[s.phase].name,
+        name: () => kind.feeding || type === 'quiet' ? kind.label : s.phase === 'main' ? kind.label + (type === 'sun' ? ' star' : '') : s.phase === 'old' ? kind.old.name : s.phase === 'nebula' ? 'Planetary nebula' : REMNANTS[s.phase].name,
         fact: () => kind.feeding ? kind.fact : s.phase === 'main' ? kind.fact : s.phase === 'old' ? kind.old.fact : s.phase === 'nebula' ? 'The outer layers drift away. Lighter now, the star lets its planets move outwards.' : REMNANTS[s.phase].fact,
         canAge: () => s.phase === 'main' && !!kind.old,
         skip() { if (s.canAge()) { s.age = kind.life; s.phase = 'old'; s.t = 0; return true; } return false; },
         dead: () => s.phase in REMNANTS,
+        // gas from a swallowed planet heats up: the hole flares, then fades
+        swallow() { if (s.swallowed > 3) s.swallowed = 0; s.feed = kind.feeding ? 1.5 : 1; },
+        flare: () => Math.min(1, s.swallowed / 0.9) * Math.exp(-Math.max(0, s.swallowed - 0.9) / 2.5),
         // returns the millions of years that passed, and the event if the star changed
         update(dt, speed, running) {
             let passed = 0, event = null;
-            s.since += dt;
+            s.since += dt; s.swallowed += dt;
             // the hot disc fades once there is nothing left to swallow
             if (s.phase === 'blackhole') s.feed += ((kind.feeding ? 0.8 : 0) - s.feed) * Math.min(1, dt / 9);
             if (s.phase === 'main') {
@@ -152,6 +155,18 @@ function drawStar(pen, star, x, y, px, tilt, time, W, H) {
             const g = pen.createRadialGradient(x, y, 0, x, y, Math.max(W, H));
             g.addColorStop(0, `rgba(255, 255, 255, ${flash})`); g.addColorStop(1, `rgba(150, 180, 255, ${flash * 0.6})`);
             pen.fillStyle = g; pen.fillRect(0, 0, W, H);
+        }
+    }
+    if (star.phase === 'blackhole') {
+        const f = star.flare();
+        if (f > 0.02) {                                             // the burst of light as it feeds
+            const glow = (radius, alpha) => {
+                const g = pen.createRadialGradient(x, y, px.hole, x, y, radius);
+                g.addColorStop(0, `rgba(235, 242, 255, ${alpha})`); g.addColorStop(0.3, `rgba(160, 195, 255, ${alpha * 0.35})`); g.addColorStop(1, 'rgba(120, 150, 255, 0)');
+                pen.fillStyle = g; pen.beginPath(); pen.arc(x, y, radius, 0, 2 * Math.PI); pen.arc(x, y, px.hole, 0, 2 * Math.PI, true); pen.fill();
+            };
+            glow(unit * (0.35 + 0.5 * f), 0.85 * f);
+            glow(unit * 1.6, 0.22 * f);
         }
     }
     if (star.phase === 'neutron') {                                // lighthouse beams
