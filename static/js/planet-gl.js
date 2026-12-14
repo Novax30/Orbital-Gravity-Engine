@@ -183,7 +183,7 @@ void main() {
 const HOLE_FS = `#version 300 es
 precision highp float; precision highp int;
 uniform samplerCube uSkyMap;
-uniform vec2 uRes, uCentre; uniform float uRadius, uTime, uFeed;
+uniform vec2 uRes, uCentre; uniform float uRadius, uTime, uFeed, uTilt;
 out vec4 o;
 ${NOISE}
 ${STARFIELD}
@@ -192,13 +192,14 @@ void main() {
     vec2 p = (gl_FragCoord.xy - uCentre) / uRadius;
     float far = length(p);
     if (far > EDGE) discard;
-    const float SE = 0.56, CE = 0.828;                 // the same viewing angle as the orbits
+    float SE = uTilt, CE = sqrt(1.0 - uTilt * uTilt);   // the same viewing angle as the orbits
     vec3 fwd = vec3(0.0, -SE, -CE), up = vec3(0.0, CE, -SE), right = vec3(1.0, 0.0, 0.0);
     vec3 x = right * p.x + up * p.y - fwd * 30.0, v = fwd;
     vec3 L = cross(x, v); float h2 = dot(L, L);
-    vec3 glow = vec3(0.0); float clear = 1.0; bool caught = false;
+    vec3 glow = vec3(0.0); float clear = 1.0, closest = 100.0; bool caught = false;
     for (int i = 0; i < 260; i++) {
         float r = length(x);
+        closest = min(closest, r);
         if (r < 1.0) { caught = true; break; }
         if (r > 34.0 && dot(x, v) > 0.0) break;
         float step_ = clamp(0.07 * (r - 0.6), 0.02, 2.0);
@@ -208,21 +209,22 @@ void main() {
         if (before.y * x.y < 0.0) {                    // the ray crosses the disc
             vec3 q = mix(before, x, before.y / (before.y - x.y));
             float d = length(q.xz);
-            if (d > 3.0 && d < 8.0) {                  // no stable orbit inside 3 radii
+            if (d > 3.0 && d < 9.5 && uFeed > 0.001) {   // no stable orbit inside 3 radii
                 float speed = sqrt(0.5 / (d - 1.0));
                 vec3 gas = normalize(vec3(q.z, 0.0, -q.x)) * speed;
                 float doppler = sqrt(1.0 - speed * speed) / (1.0 - dot(gas, -normalize(v)));
                 float g = doppler * sqrt(1.0 - 1.0 / d);      // Doppler and gravitational shift
                 float turn = uTime * 9.0 * pow(d, -1.5), c = cos(turn), s_ = sin(turn);
                 vec2 w = mat2(c, s_, -s_, c) * q.xz / d;
-                float streak = fbm(vec3(w * 3.5, d * 2.6), 5);
+                float streak = fbm(vec3(w * 2.2, d * 4.2), 5);          // lanes drawn out by shearing gas
+                float knots = fbm(vec3(w * 7.0, d * 1.7), 4);
                 float heat = pow(3.0 / d, 0.75) * g;
                 vec3 colour = mix(vec3(0.85, 0.2, 0.03), vec3(1.0, 0.62, 0.22), smoothstep(0.3, 0.65, heat));
                 colour = mix(colour, vec3(1.0, 0.95, 0.88), smoothstep(0.65, 1.0, heat));
-                float fade = smoothstep(3.0, 3.5, d) * smoothstep(8.0, 5.5, d);
-                float power = pow(g, 3.0) * pow(3.0 / d, 1.6) * (0.25 + 1.8 * streak * streak) * 1.7 * uFeed;
+                float fade = smoothstep(3.0, 3.4, d) * smoothstep(9.5, 5.0, d);
+                float power = pow(g, 3.0) * pow(3.0 / d, 1.9) * (0.08 + 3.0 * pow(streak, 3.0) + 1.3 * pow(knots, 4.0)) * 2.6 * uFeed;
                 glow += clear * colour * power * fade;
-                clear *= 1.0 - fade * clamp(0.9 * uFeed + 0.1, 0.0, 0.95);
+                clear *= 1.0 - fade * clamp(uFeed, 0.0, 0.93);
             }
         }
     }
@@ -234,6 +236,9 @@ void main() {
         vec3 view = normalize(vec3((gl_FragCoord.xy - uRes * 0.5) / uRes.y * 0.9 + shift, -1.0));
         back = texture(uSkyMap, view).rgb + stars(view);
     }
+    // starlight that grazes the hole piles up into a thin ring around the shadow
+    if (!caught) glow += vec3(1.0, 0.86, 0.66) * exp(-pow((closest - 1.55) * 4.5, 2.0)) * (0.07 + 0.3 * uFeed);
+    glow += vec3(1.0, 0.55, 0.24) * uFeed * 0.05 / (1.0 + dot(p, p) * 0.05) * smoothstep(EDGE, 4.0, far) * (caught ? 0.0 : 1.0);
     vec3 colour = glow + back * clear;
     colour = clamp((colour * (2.51 * colour + 0.03)) / (colour * (2.43 * colour + 0.59) + 0.14), 0.0, 1.0);
     float alpha = smoothstep(EDGE, EDGE * 0.8, far);
@@ -355,13 +360,13 @@ function createPlanetView(canvas) {
             gl.drawArrays(gl.TRIANGLES, 0, 3);
             gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
         },
-        blackHole(cx, cy, radius, time, feed) {
+        blackHole(cx, cy, radius, time, feed, tilt) {
             const { prog, u } = hole;
             scissor(cx, cy, radius * 12);
             gl.useProgram(prog);
             gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_CUBE_MAP, sky); gl.uniform1i(u.uSkyMap, 1);
             gl.uniform2f(u.uRes, canvas.width, canvas.height); gl.uniform2f(u.uCentre, cx, cy);
-            gl.uniform1f(u.uRadius, radius); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uFeed, feed);
+            gl.uniform1f(u.uRadius, radius); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uFeed, feed); gl.uniform1f(u.uTilt, tilt);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
             gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
         },

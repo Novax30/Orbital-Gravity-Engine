@@ -9,6 +9,17 @@ function createEffects() {
         }
     };
     return {
+        // rock boiling off a planet and being blown away from the source of the radiation
+        boil(x, y, vx, vy, count) {
+            const r = Math.hypot(x, y) || 1;
+            for (let i = 0; i < count; i++) {
+                const out = 1.2 + Math.random() * 2.2;
+                debris.push({ x: x + (Math.random() - 0.5) * 0.06, y: y + (Math.random() - 0.5) * 0.06,
+                    vx: vx * 0.85 + x / r * out, vy: vy * 0.85 + y / r * out, age: 0, life: 0.5 + Math.random() * 1.4,
+                    size: 0.6 + Math.random() * 1.5, trail: [] });
+            }
+            debris = debris.slice(-600);
+        },
         // kind: 'merge', 'shatter', 'star' or 'tidal'
         add(kind, x, y, vx, vy) {
             if (kind === 'tidal') {

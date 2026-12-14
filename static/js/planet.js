@@ -6,12 +6,14 @@ requestAnimationFrame(() => setTimeout(() => {
     $('loading').hidden = true;
     if (!view) { $('unsupported').hidden = false; return; }
 
-    const TILT = 0.56, MAX = 6, NAMES = ['Nova', 'Vela', 'Lyra', 'Orin', 'Mira', 'Kepi', 'Talo', 'Ira'];
+    const MAX = 6, NAMES = ['Nova', 'Vela', 'Lyra', 'Orin', 'Mira', 'Kepi', 'Talo', 'Ira'];
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     let planets = [], open = null, speed = 1, years = 0, zoom = 1, closeZoom = 1, made = 0;
     let aim = null, drag = null, note = '', noteTime = 0, last = 0, W = 0, H = 0, dpr = 1;
     const done = { orbit: false, warm: false, forest: false, death: false };
     let star = createStar('sun');
+    let TILT = 0.56;                       // how steeply we look down on the orbits
+    const tiltFor = () => star.phase === 'blackhole' ? 0.22 : 0.56;   // nearly edge-on shows light bending
     const effects = createEffects();
     let slow = 0, shake = 0;
 
@@ -44,7 +46,7 @@ requestAnimationFrame(() => setTimeout(() => {
     const toWorld = (sx, sy) => ({ x: (sx - centre().x) / scale(), y: -(sy - centre().y) / (scale() * TILT) });
     const size = () => Math.max(11, Math.min(30, scale() * 0.085));
     const starSize = () => Math.max(star.phase === 'neutron' ? 5 : 8, star.radius() * scale() * 1.36);
-    const bulk = p => size() * Math.min(1.5, Math.cbrt(p.mass));    // merged planets are bigger
+    const bulk = p => size() * Math.min(1.5, Math.cbrt(Math.max(0.08, p.mass)));    // merged planets are bigger
 
     // ---- launching ----
     function launchVelocity() {
@@ -69,7 +71,7 @@ requestAnimationFrame(() => setTimeout(() => {
         const hit = planetAt(e.clientX, e.clientY);
         if (hit) return openPlanet(hit);
         const from = toWorld(e.clientX, e.clientY), r = Math.hypot(from.x, from.y);
-        if (r < (star.phase === 'blackhole' ? 0.13 : star.radius() + 0.11)) return say('Too close to the star. Start further out.');
+        if (r < (star.phase === 'blackhole' ? 0.15 : star.radius() + 0.11)) return say('Too close to the star. Start further out.');
         if (r > 3) return say('Too far out. Start closer to the star.');
         if (planets.length >= MAX) return say('This system is full. Remove a planet first.');
         aim = { from, to: from, sx: e.clientX, sy: e.clientY, moved: false };
@@ -106,7 +108,7 @@ requestAnimationFrame(() => setTimeout(() => {
     $('back').onclick = closePlanet;
     $('remove').onclick = () => { planets = planets.filter(p => p !== open); closePlanet(); };
     function restart(type) {
-        star = createStar(type); setStarPull(1);
+        star = createStar(type); setStarPull(1); TILT = tiltFor();
         effects.clear(); planets = []; years = 0; made = 0; noteTime = 0; list(); starCard();
     }
     $('clear').onclick = () => { done.orbit = done.warm = done.forest = done.death = false; restart(star.type); };
@@ -170,7 +172,7 @@ requestAnimationFrame(() => setTimeout(() => {
     function rows() {
         for (const p of planets) if (p.row) {
             p.row.firstChild.textContent = p.name;
-            p.row.lastChild.textContent = Math.round(p.temp - 273.15) + ' °C · ' + stageOf(p.life);
+            p.row.lastChild.textContent = Math.round(p.temp - 273.15) + ' °C · ' + (star.kind.feeding ? Math.max(0, Math.round((p.mass - 0.25) / 0.75 * 100)) + '% left' : stageOf(p.life));
         }
         for (const k in done) $('goal-' + k).classList.toggle('done', done[k]);
     }
@@ -185,8 +187,8 @@ requestAnimationFrame(() => setTimeout(() => {
         $('year').textContent = isNaN(days) ? 'Drifting' : days > 730 ? nice(days / 365.25) + ' years' : Math.round(days) + ' days';
         $('stage').textContent = stageOf(open.life);
         $('bar').style.width = open.life + '%';
-        $('advice').textContent = c.problem || (open.life >= 100 ? 'This world is alive. Well done.' : speed ? 'Conditions are good. Life is growing.' : 'Conditions are good. Start time to let life grow.');
-        $('advice').className = c.problem ? 'bad' : 'good';
+        $('advice').textContent = (star.kind.feeding ? 'Radiation from the black hole is boiling this planet away.' : c.problem) || (open.life >= 100 ? 'This world is alive. Well done.' : speed ? 'Conditions are good. Life is growing.' : 'Conditions are good. Start time to let life grow.');
+        $('advice').className = c.problem || star.kind.feeding ? 'bad' : 'good';
     }
 
     // ---- crashes ----
@@ -261,6 +263,7 @@ requestAnimationFrame(() => setTimeout(() => {
         setStarPull(star.pull());
         if (event) starEvent(event);
         slow -= dt; shake = Math.max(0, shake - dt * 2.5);
+        TILT += (tiltFor() - TILT) * (1 - Math.exp(-dt * 1.2));
         const moved = dt * 0.12 * speed * (slow > 0 ? 0.5 : 1);   // slow motion just after a crash
         const steps = Math.ceil(moved / 0.002);                   // orbits run on a slower clock so you can watch them
         for (let i = 0; i < steps; i++) { advance(planets, moved / steps); collisions(); }
@@ -274,6 +277,19 @@ requestAnimationFrame(() => setTimeout(() => {
                 continue;
             }
             const c = p.climate = weather(p);
+            if (star.kind.feeding && speed) {                 // the radiation boils the planet away, faster close in
+                const d = Math.max(0.2, Math.hypot(p.x, p.y)), lost = dt * speed * 0.11 / (d * d);
+                p.mass -= lost;
+                p.air = Math.max(0, p.air - lost * 6); p.water = Math.max(0, p.water - lost * 3);
+                effects.boil(p.x, p.y, p.vx, p.vy, Math.min(5, Math.ceil(lost * 90)));
+                if (p.mass <= 0.25) {
+                    effects.add('tidal', p.x, p.y, p.vx, p.vy);
+                    say(p.name + ' crumbled and boiled away in the radiation.');
+                    planets = planets.filter(q => q !== p);
+                    if (open === p) closePlanet(); else list();
+                    continue;
+                }
+            }
             p.heat *= Math.exp(-dt / 5);                      // impact heat slowly radiates away
             p.temp += (c.temp + p.heat - p.temp) * ease; p.cloud += (c.cloud - p.cloud) * ease;
             p.shownAir += (p.air - p.shownAir) * ease; p.shownWater += (p.water - p.shownWater) * ease;
@@ -331,8 +347,8 @@ requestAnimationFrame(() => setTimeout(() => {
             view.planet(look(p, s.x, s.y, bulk(p), [-p.x / d * 0.92, -p.y / d * 0.92, 0.39]), true);
         };
         if (star.phase === 'blackhole') {
-            const rs = k * 0.028;                       // horizon size on screen
-            view.blackHole(c.x * dpr, (H - c.y) * dpr, rs * dpr, calm ? 0 : last / 1000, star.feed);
+            const rs = k * 0.032;                       // horizon size on screen
+            view.blackHole(c.x * dpr, (H - c.y) * dpr, rs * dpr, calm ? 0 : last / 1000, star.feed, TILT);
             order.filter(p => { const s = toScreen(p.x, p.y); return p.y <= 0 || Math.hypot(s.x - c.x, s.y - c.y) > rs * 2.6; }).forEach(paint);
         } else {
             order.filter(p => p.y > 0).forEach(paint);
