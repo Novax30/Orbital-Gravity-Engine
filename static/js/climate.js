@@ -15,7 +15,8 @@ function climate({ distance, air, water }) {
     for (let i = 0; i < 40; i++) {                        // ice reflects light, which cools further
         const ice = water * Math.min(1, Math.max(0, (288 - temp) / 45));
         albedo = 0.3 + 0.3 * ice;
-        const next = 278.6 * Math.pow(sunlight * (1 - albedo), 0.25) + greenhouse;
+        // air traps a share of the heat that arrives, so with no sunlight there is nothing to trap
+        const next = Math.max(3, 278.6 * Math.pow(sunlight * (1 - albedo), 0.25) * (1 + greenhouse / 255));
         temp += (next - temp) * 0.5;
     }
     const boil = air > 0.006 ? 1 / (1 / 373.15 - Math.log(air) / 4890) : 0;   // boiling point at this pressure

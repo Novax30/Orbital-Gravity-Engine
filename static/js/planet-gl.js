@@ -59,18 +59,7 @@ void main() {
     o = vec4(c, 1.0);
 }`;
 
-const PLANET_FS = `#version 300 es
-precision highp float;
-uniform samplerCube uSurf, uSkyMap;
-uniform vec2 uRes, uCentre;
-uniform float uRadius, uSea, uTemp, uAir, uCloud, uLife, uTime, uWater;
-uniform mat3 uSpin, uCloudSpin;
-uniform vec3 uSun;
-uniform float uSprite;     // 1: draw only the planet, over what is already there
-out vec4 o;
-#define SUN uSun
-
-
+const STARFIELD = `
 // stars are drawn per screen pixel so they stay sharp
 float starHash(vec3 p) { uvec3 q = uvec3(ivec3(p) + 1024) * uvec3(1597334673u, 3812015801u, 2798796415u);
     return float(((q.x ^ q.y ^ q.z) * 1597334673u) >> 8) / 16777215.0; }
@@ -85,8 +74,21 @@ vec3 stars(vec3 d) {
         c += tint * bright * exp(-dot(f, f) * (i == 0 ? 22.0 : 60.0)) * (i == 0 ? 0.6 : 1.4);
     }
     return c;
-}
+}`;
 
+const PLANET_FS = `#version 300 es
+precision highp float;
+uniform samplerCube uSurf, uSkyMap;
+uniform vec2 uRes, uCentre;
+uniform float uRadius, uSea, uTemp, uAir, uCloud, uLife, uTime, uWater;
+uniform mat3 uSpin, uCloudSpin;
+uniform vec3 uSun, uLight;
+uniform float uSprite;     // 1: draw only the planet, over what is already there
+out vec4 o;
+#define SUN uSun
+
+
+${STARFIELD}
 vec3 ramp3(vec3 a, vec3 b, vec3 c, float t) { return t < 0.5 ? mix(a, b, t * 2.0) : mix(b, c, t * 2.0 - 1.0); }
 
 void main() {
@@ -140,11 +142,11 @@ void main() {
         vec3 cs = uCloudSpin * n;
         float cloud = clamp(texture(uSurf, cs).b * cover, 0.0, 1.0);
         float shadow = clamp(texture(uSurf, uCloudSpin * normalize(n + SUN * 0.02)).b * cover, 0.0, 1.0);
-        vec3 lit = surface * (diffuse * (1.0 - 0.6 * shadow) * 2.4 + 0.004);
+        vec3 lit = surface * (diffuse * (1.0 - 0.6 * shadow) * 2.4 * uLight + 0.004 + 0.022 * (1.0 - min(uLight.g, 1.0)) * n.z);
 
         vec3 h = normalize(SUN + vec3(0, 0, 1));
         float spec = max(dot(n, h), 0.0);
-        lit += vec3(1.0, 0.8, 0.55) * (pow(spec, 220.0) * 0.7 + pow(spec, 30.0) * 0.07) * wet * (1.0 - ice) * (1.0 - cloud) * day;
+        lit += uLight * vec3(1.0, 0.8, 0.55) * (pow(spec, 220.0) * 0.7 + pow(spec, 30.0) * 0.07) * wet * (1.0 - ice) * (1.0 - cloud) * day;
 
         // molten surface on very hot worlds
         float molten = smoothstep(560.0, 850.0, uTemp);
@@ -155,12 +157,12 @@ void main() {
         float dusk = exp(-pow((ndl - 0.04) / 0.13, 2.0));
         vec3 cloudColour = mix(vec3(0.93, 0.95, 1.0), vec3(0.9, 0.68, 0.45), smoothstep(340.0, 460.0, uTemp));
         cloudColour = mix(cloudColour, vec3(1.0, 0.55, 0.28), dusk * 0.75);
-        lit = mix(lit, cloudColour * (pow(max(ndl, 0.0), 0.8) * 1.25 + 0.003), cloud * 0.96 * (1.0 - molten));
+        lit = mix(lit, cloudColour * (pow(max(ndl, 0.0), 0.8) * 1.25 * uLight + 0.003), cloud * 0.96 * (1.0 - molten));
 
         float thick = clamp(air, 0.0, 1.6);
         float rim = pow(1.0 - n.z, 2.4);
         lit *= 1.0 - 0.5 * rim * day * min(thick, 1.0);
-        lit += airColour * (rim * 0.95 + 0.035) * smoothstep(-0.15, 0.5, ndl) * thick;
+        lit += uLight * airColour * (rim * 0.95 + 0.035) * smoothstep(-0.15, 0.5, ndl) * thick;
         alpha = clamp((1.0 - r) * uRadius + 0.5, 0.0, 1.0);
         colour = mix(colour, lit, alpha);
     }
@@ -168,7 +170,7 @@ void main() {
     float outside = max(r - 1.0, 0.0);
     float lit = smoothstep(-0.45, 0.75, dot(p / max(r, 1e-4), SUN.xy) + SUN.z * 0.25);
     float width = 0.014 + 0.014 * min(air, 2.5);
-    if (r >= 1.0) colour += airColour * (exp(-outside / width) + 0.2 * exp(-outside / (width * 3.0))) * lit * min(air, 1.4) * mix(0.8, 0.4, smoothstep(560.0, 850.0, uTemp));
+    if (r >= 1.0) colour += uLight * airColour * (exp(-outside / width) + 0.2 * exp(-outside / (width * 3.0))) * lit * min(air, 1.4) * mix(0.8, 0.4, smoothstep(560.0, 850.0, uTemp));
 
     float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
     colour = clamp((colour * (a * colour + b)) / (colour * (c * colour + d) + e), 0.0, 1.0);
@@ -177,10 +179,71 @@ void main() {
     o = vec4(colour, alpha);
 }`;
 
+// Light bending near a black hole, followed ray by ray (Schwarzschild, lengths in horizon radii)
+const HOLE_FS = `#version 300 es
+precision highp float; precision highp int;
+uniform samplerCube uSkyMap;
+uniform vec2 uRes, uCentre; uniform float uRadius, uTime, uFeed;
+out vec4 o;
+${NOISE}
+${STARFIELD}
+const float EDGE = 16.0;
+void main() {
+    vec2 p = (gl_FragCoord.xy - uCentre) / uRadius;
+    float far = length(p);
+    if (far > EDGE) discard;
+    const float SE = 0.56, CE = 0.828;                 // the same viewing angle as the orbits
+    vec3 fwd = vec3(0.0, -SE, -CE), up = vec3(0.0, CE, -SE), right = vec3(1.0, 0.0, 0.0);
+    vec3 x = right * p.x + up * p.y - fwd * 30.0, v = fwd;
+    vec3 L = cross(x, v); float h2 = dot(L, L);
+    vec3 glow = vec3(0.0); float clear = 1.0; bool caught = false;
+    for (int i = 0; i < 260; i++) {
+        float r = length(x);
+        if (r < 1.0) { caught = true; break; }
+        if (r > 34.0 && dot(x, v) > 0.0) break;
+        float step_ = clamp(0.07 * (r - 0.6), 0.02, 2.0);
+        vec3 before = x;
+        v -= 1.5 * h2 * x / pow(r, 5.0) * step_;
+        x += v * step_;
+        if (before.y * x.y < 0.0) {                    // the ray crosses the disc
+            vec3 q = mix(before, x, before.y / (before.y - x.y));
+            float d = length(q.xz);
+            if (d > 3.0 && d < 8.0) {                  // no stable orbit inside 3 radii
+                float speed = sqrt(0.5 / (d - 1.0));
+                vec3 gas = normalize(vec3(q.z, 0.0, -q.x)) * speed;
+                float doppler = sqrt(1.0 - speed * speed) / (1.0 - dot(gas, -normalize(v)));
+                float g = doppler * sqrt(1.0 - 1.0 / d);      // Doppler and gravitational shift
+                float turn = uTime * 9.0 * pow(d, -1.5), c = cos(turn), s_ = sin(turn);
+                vec2 w = mat2(c, s_, -s_, c) * q.xz / d;
+                float streak = fbm(vec3(w * 3.5, d * 2.6), 5);
+                float heat = pow(3.0 / d, 0.75) * g;
+                vec3 colour = mix(vec3(0.85, 0.2, 0.03), vec3(1.0, 0.62, 0.22), smoothstep(0.3, 0.65, heat));
+                colour = mix(colour, vec3(1.0, 0.95, 0.88), smoothstep(0.65, 1.0, heat));
+                float fade = smoothstep(3.0, 3.5, d) * smoothstep(8.0, 5.5, d);
+                float power = pow(g, 3.0) * pow(3.0 / d, 1.6) * (0.25 + 1.8 * streak * streak) * 2.6 * uFeed;
+                glow += clear * colour * power * fade;
+                clear *= 1.0 - fade * clamp(0.9 * uFeed + 0.1, 0.0, 0.95);
+            }
+        }
+    }
+    vec3 back = vec3(0.0);
+    if (!caught) {
+        vec3 bend = normalize(v);
+        vec2 shift = vec2(dot(bend, right), dot(bend, up)) * smoothstep(EDGE, EDGE * 0.45, far);
+        vec3 view = normalize(vec3((gl_FragCoord.xy - uRes * 0.5) / uRes.y * 0.9 + shift, -1.0));
+        back = texture(uSkyMap, view).rgb + stars(view);
+    }
+    vec3 colour = glow + back * clear;
+    colour = clamp((colour * (2.51 * colour + 0.03)) / (colour * (2.43 * colour + 0.59) + 0.14), 0.0, 1.0);
+    float alpha = smoothstep(EDGE, EDGE * 0.8, far);
+    o = vec4(pow(colour, vec3(1.0 / 2.2)) * alpha, alpha);
+}`;
+
 const STAR_FS = `#version 300 es
 precision highp float; precision highp int;
 uniform vec2 uCentre; uniform float uRadius, uTime;
 uniform vec3 uLow, uMid, uHigh, uGlow;
+uniform float uGrain, uSpots;
 out vec4 o;
 ${NOISE}
 void main() {
@@ -191,10 +254,16 @@ void main() {
     vec3 glow = uGlow * (exp(-out_ / 0.12) * 0.9 + exp(-out_ / 0.6) * 0.5 * rays * rays + 0.04 / (1.0 + out_ * out_)) * clamp((6.0 - r) / 3.0, 0.0, 1.0);
     float cover = clamp((1.0 - r) * uRadius + 0.5, 0.0, 1.0);
     vec3 n = vec3(p, sqrt(max(1.0 - r * r, 0.0)));
-    float grain = fbm(n * 11.0 + uTime * 0.12, 5);
-    float t = clamp(0.5 + (grain - 0.5) * 2.6, 0.0, 1.0);
-    vec3 face = mix(uLow, uMid, smoothstep(0.1, 0.55, t));
-    face = mix(face, uHigh, smoothstep(0.55, 0.95, t)) * (0.55 + 0.45 * sqrt(n.z));
+    float turn = uTime * 0.04, c = cos(turn), sn = sin(turn);
+    vec3 m = vec3(n.x * c - n.z * sn, n.y, n.x * sn + n.z * c);        // the star rotates
+    float grain = fbm(m * uGrain + uTime * 0.12, 5);
+    float fine = fbm(m * uGrain * 3.1 - uTime * 0.2, 4);
+    float t = clamp(0.5 + (grain - 0.5) * 2.0 + (fine - 0.5) * 1.1, 0.0, 1.0);
+    vec3 face = mix(uLow, uMid, smoothstep(0.05, 0.5, t));
+    face = mix(face, uHigh, smoothstep(0.5, 0.95, t));
+    float spot = smoothstep(0.66, 0.74, fbm(m * 3.4 + 7.0, 5)) * (1.0 - smoothstep(0.35, 0.7, abs(n.y))) * uSpots;
+    face *= 1.0 - 0.75 * spot;
+    face *= (1.0 - 0.6 * (1.0 - n.z)) * mix(vec3(1.0, 0.8, 0.64), vec3(1.0), sqrt(n.z));     // limb darkening
     o = vec4(face * cover + glow * (1.0 - cover), cover);
 }`;
 
@@ -257,7 +326,7 @@ function createPlanetView(canvas) {
     const surface = bake(SURFACE_FS, size, 3.7);
     const sky = bake(SKY_FS, size);
     heights.sort((a, b) => a - b);
-    const main = program(PLANET_FS), star = program(STAR_FS);
+    const main = program(PLANET_FS), star = program(STAR_FS), hole = program(HOLE_FS);
     const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
     function scissor(cx, cy, half) {
         gl.enable(gl.SCISSOR_TEST);
@@ -281,6 +350,17 @@ function createPlanetView(canvas) {
             gl.useProgram(prog);
             gl.uniform2f(u.uCentre, cx, cy); gl.uniform1f(u.uRadius, radius); gl.uniform1f(u.uTime, time);
             gl.uniform3fv(u.uLow, colours.low); gl.uniform3fv(u.uMid, colours.mid); gl.uniform3fv(u.uHigh, colours.high); gl.uniform3fv(u.uGlow, colours.glow);
+            gl.uniform1f(u.uGrain, colours.grain); gl.uniform1f(u.uSpots, colours.spots);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
+        },
+        blackHole(cx, cy, radius, time, feed) {
+            const { prog, u } = hole;
+            scissor(cx, cy, radius * 16);
+            gl.useProgram(prog);
+            gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_CUBE_MAP, sky); gl.uniform1i(u.uSkyMap, 1);
+            gl.uniform2f(u.uRes, canvas.width, canvas.height); gl.uniform2f(u.uCentre, cx, cy);
+            gl.uniform1f(u.uRadius, radius); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uFeed, feed);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
             gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
         },
@@ -297,6 +377,7 @@ function createPlanetView(canvas) {
             gl.uniform2f(u.uCentre, v.cx, v.cy);
             gl.uniform1f(u.uSprite, sprite ? 1 : 0);
             gl.uniform3fv(u.uSun, v.sun || [-0.69, 0.364, 0.627]);
+            gl.uniform3fv(u.uLight, v.light || [1, 1, 1]);
             for (const k of ['uRadius', 'uSea', 'uTemp', 'uAir', 'uCloud', 'uLife', 'uTime', 'uWater']) gl.uniform1f(u[k], v[k]);
             gl.uniformMatrix3fv(u.uSpin, false, v.uSpin);
             gl.uniformMatrix3fv(u.uCloudSpin, false, v.uCloudSpin);

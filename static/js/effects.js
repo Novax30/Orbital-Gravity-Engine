@@ -9,8 +9,19 @@ function createEffects() {
         }
     };
     return {
-        // kind: 'merge', 'shatter' or 'star'
+        // kind: 'merge', 'shatter', 'star' or 'tidal'
         add(kind, x, y, vx, vy) {
+            if (kind === 'tidal') {
+                // the near side is pulled harder than the far side: the pieces shear into a stream
+                for (let i = 0; i < 300; i++) {
+                    const a = Math.random() * 2 * Math.PI, far = 0.045 * Math.sqrt(Math.random()), k = 0.86 + 0.28 * Math.random();
+                    debris.push({ x: x + Math.cos(a) * far, y: y + Math.sin(a) * far, vx: vx * k, vy: vy * k, age: 0,
+                        life: 6 + Math.random() * 12, size: 1.2 + Math.random() ** 3 * 3, trail: [] });
+                }
+                blasts.push({ kind: 'star', x, y, age: 0, life: 1.2 });
+                debris = debris.slice(-600);
+                return;
+            }
             blasts.push({ kind, x, y, age: 0, life: kind === 'shatter' ? 2.6 : 2 });
             if (kind === 'merge') spread(x, y, vx, vy, 80, 3.6);
             if (kind === 'shatter') spread(x, y, vx, vy, 220, 6);

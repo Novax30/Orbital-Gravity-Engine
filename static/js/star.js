@@ -1,39 +1,47 @@
 // A star's mass decides its whole life. Numbers are rounded textbook values.
 // The view zooms to fit each star: one screen unit is sqrt(light) AU, so the warm zone
 // stays in the same place on screen while real distances and year lengths change.
+// Colours follow surface temperature. `light` tints what falls on the planets.
+const RED = { low: [0.72, 0.2, 0.05], mid: [1, 0.48, 0.18], high: [1, 0.76, 0.42], glow: [1, 0.36, 0.1] };
+const BLUE = { low: [0.5, 0.64, 1], mid: [0.72, 0.83, 1], high: [0.93, 0.96, 1], glow: [0.4, 0.55, 1] };
 const STARS = {
-    dwarf: { label: 'Red dwarf', mass: 0.25, light: 0.01, life: 300000, rate: 4, radius: 0.08,
-        look: { low: [0.45, 0.04, 0.01], mid: [0.85, 0.2, 0.05], high: [1, 0.5, 0.22], glow: [0.85, 0.2, 0.06] },
-        fact: 'Small and dim. It will burn for longer than the universe has existed.' },
-    sun: { label: 'Sun-like', mass: 1, light: 1, life: 10000, rate: 4, radius: 0.11,
-        look: { low: [0.85, 0.22, 0.01], mid: [1, 0.62, 0.08], high: [1, 0.93, 0.62], glow: [1, 0.46, 0.13] },
-        fact: 'Steady for about 10 billion years, then a red giant.',
-        old: { seconds: 30, myr: 1000, radius: 0.9, light: 12, look: { low: [0.55, 0.05, 0], mid: [0.95, 0.27, 0.03], high: [1, 0.62, 0.22], glow: [1, 0.26, 0.05] },
-            name: 'Red giant', fact: 'The star is swelling. Inner planets will be swallowed, outer ones will thaw.' },
+    dwarf: { label: 'Red dwarf', mass: 0.25, light: 0.01, life: 300000, rate: 50, radius: 0.08,
+        look: { ...RED, grain: 13, spots: 1 }, shine: [1.05, 0.66, 0.45],
+        fact: 'About 3,000 °C. Small and dim, it will burn far longer than the universe has existed.' },
+    sun: { label: 'Sun-like', mass: 1, light: 1, life: 10000, rate: 50, radius: 0.11,
+        look: { low: [0.95, 0.64, 0.28], mid: [1, 0.86, 0.56], high: [1, 0.97, 0.86], glow: [1, 0.78, 0.45], grain: 20, spots: 1 }, shine: [1, 0.98, 0.95],
+        fact: 'About 5,500 °C. Steady for about 10 billion years, then a red giant.',
+        old: { seconds: 30, myr: 1000, radius: 0.9, light: 1000, look: { ...RED, grain: 3.5, spots: 0 }, shine: [1.15, 0.68, 0.42],
+            name: 'Red giant', fact: 'Swollen to about a hundred times wider and far brighter. Inner planets are swallowed, the rest scorched.' },
         end: 'nebula' },
     giant: { label: 'Giant', mass: 10, light: 5000, life: 25, rate: 25 / 90, radius: 0.15,
-        look: { low: [0.22, 0.4, 0.95], mid: [0.6, 0.76, 1], high: [0.96, 0.98, 1], glow: [0.32, 0.5, 1] },
-        fact: 'Very bright and short-lived. Life has little time here.',
-        old: { seconds: 15, myr: 2.5, radius: 0.34, light: 1.5, look: { low: [0.6, 0.07, 0.01], mid: [0.95, 0.33, 0.05], high: [1, 0.7, 0.3], glow: [1, 0.3, 0.06] },
+        look: { ...BLUE, grain: 14, spots: 0 }, shine: [0.8, 0.88, 1.12],
+        fact: 'About 25,000 °C, blue-white and short-lived. Life has no time to start here.',
+        old: { seconds: 15, myr: 2.5, radius: 0.34, light: 1.5, look: { ...RED, grain: 3.2, spots: 0 }, shine: [1.15, 0.68, 0.42],
             name: 'Red supergiant', fact: 'The fuel is running out. A supernova is coming.' },
         end: 'supernova', remnant: 'neutron', left: 1.4 },
     supergiant: { label: 'Supergiant', mass: 25, light: 80000, life: 7, rate: 7 / 60, radius: 0.18,
-        look: { low: [0.14, 0.28, 0.9], mid: [0.48, 0.66, 1], high: [0.9, 0.95, 1], glow: [0.24, 0.38, 1] },
-        fact: 'Enormous and brilliant. It lives only a few million years.',
-        old: { seconds: 12, myr: 0.7, radius: 0.42, light: 1.5, look: { low: [0.55, 0.05, 0.01], mid: [0.9, 0.27, 0.05], high: [1, 0.66, 0.28], glow: [1, 0.24, 0.05] },
-            name: 'Red supergiant', fact: 'The core is about to collapse.' },
-        end: 'supernova', remnant: 'blackhole', left: 10 },
+        look: { ...BLUE, grain: 11, spots: 0 }, shine: [0.75, 0.84, 1.15],
+        fact: 'About 35,000 °C. It lives only a few million years.',
+        old: { seconds: 12, myr: 0.7, radius: 0.42, light: 1.5, look: { ...RED, grain: 3, spots: 0 }, shine: [1.15, 0.66, 0.4],
+            name: 'Red supergiant', fact: 'The core is about to collapse under its own gravity.' },
+        end: 'collapse', remnant: 'blackhole', left: 20 },
+    blackhole: { label: 'Black hole', mass: 10, light: 1, life: Infinity, rate: 50, radius: 0.35, left: 10, remnant: 'blackhole',
+        look: { ...BLUE, grain: 10, spots: 0 }, shine: [1, 1, 1], fact: '' },
 };
 const REMNANTS = {
-    whitedwarf: { name: 'White dwarf', light: 0.002, radius: 0.045, fact: 'The hot, Earth-sized core of the old star. Its planets are freezing.' },
-    neutron: { name: 'Neutron star (pulsar)', light: 1e-6, radius: 0.035, fact: 'A city-sized spinning core. With most of the mass blown away, planets drift off.' },
-    blackhole: { name: 'Black hole', light: 1e-6, radius: 0.09, fact: 'The core collapsed completely. Not even light escapes it.' },
+    whitedwarf: { name: 'White dwarf', light: 0.002, radius: 0.045, shine: [0.32, 0.38, 0.5], look: { ...BLUE, grain: 9, spots: 0 },
+        fact: 'The hot, Earth-sized core of the old star. It gives little light, so its planets freeze.' },
+    neutron: { name: 'Neutron star (pulsar)', light: 1e-6, radius: 0.035, shine: [0.025, 0.035, 0.07], look: { ...BLUE, grain: 9, spots: 0 },
+        fact: 'A city-sized spinning core. 86% of the mass was blown away at once, so nothing can hold the planets.' },
+    blackhole: { name: 'Black hole', light: 1e-6, radius: 0.35, shine: [0.11, 0.07, 0.04], look: { ...BLUE, grain: 9, spots: 0 },
+        fact: 'Far away it pulls like any star of the same mass, so planets keep orbiting. Come close and tides tear them apart.' },
 };
 const NEBULA_SECONDS = 20, SUN_LEFT = 0.54;
 
 function createStar(type) {
     const kind = STARS[type];
-    const s = { type, kind, phase: 'main', age: 0, t: 0, since: 0 };
+    const s = { type, kind, phase: type === 'blackhole' ? 'blackhole' : 'main', age: 0, t: 0, since: 0, feed: type === 'blackhole' ? 0.55 : 1 };
     const mix = (a, b, p) => a + (b - a) * p;
     const swell = () => s.phase === 'old' ? Math.min(1, s.t / (kind.old.seconds * 0.8)) : 0;
 
@@ -44,6 +52,15 @@ function createStar(type) {
             if (s.phase === 'old') return Math.pow(kind.old.light, swell());
             if (s.phase === 'nebula') return mix(kind.old.light, 0.002, Math.min(1, s.t / NEBULA_SECONDS));
             return REMNANTS[s.phase].light / (s.phase === 'whitedwarf' ? 1 : kind.light);
+        },
+        // colour and strength of the light falling on a planet in view
+        shine() {
+            const blend = (a, b, p) => a.map((v, i) => mix(v, b[i], p));
+            if (s.phase === 'main') return kind.shine;
+            if (s.phase === 'old') return blend(kind.shine, kind.old.shine, swell());
+            if (s.phase === 'nebula') return blend(kind.old.shine, REMNANTS.whitedwarf.shine, Math.min(1, s.t / NEBULA_SECONDS));
+            if (s.phase === 'blackhole') return REMNANTS.blackhole.shine.map(v => v * (0.3 + s.feed));
+            return REMNANTS[s.phase].shine;
         },
         radius() {
             if (s.phase === 'main') return kind.radius;
@@ -56,16 +73,18 @@ function createStar(type) {
             if (s.phase === 'main' || s.phase === 'old') return 1;
             if (s.phase === 'nebula') return mix(1, SUN_LEFT, Math.min(1, s.t / NEBULA_SECONDS));
             if (s.phase === 'whitedwarf') return SUN_LEFT;
+            // a quiet collapse sheds little and slowly; a supernova loses it all at once
+            if (kind.end === 'collapse') return mix(1, kind.left / kind.mass, Math.min(1, s.since / 8));
             return kind.left / kind.mass;
         },
         look() {
             if (s.phase === 'main') return kind.look;
             if (s.phase === 'old' || s.phase === 'nebula') {
                 const p = s.phase === 'old' ? swell() : 1, out = {};
-                for (const k in kind.look) out[k] = kind.look[k].map((v, i) => mix(v, kind.old.look[k][i], p));
+                for (const k in kind.look) out[k] = Array.isArray(kind.look[k]) ? kind.look[k].map((v, i) => mix(v, kind.old.look[k][i], p)) : mix(kind.look[k], kind.old.look[k], p);
                 return out;
             }
-            return { low: [0.6, 0.75, 1], mid: [0.85, 0.92, 1], high: [1, 1, 1], glow: [0.55, 0.7, 1] };
+            return REMNANTS[s.phase].look;
         },
         name: () => s.phase === 'main' ? kind.label + (type === 'sun' ? ' star' : '') : s.phase === 'old' ? kind.old.name : s.phase === 'nebula' ? 'Planetary nebula' : REMNANTS[s.phase].name,
         fact: () => s.phase === 'main' ? kind.fact : s.phase === 'old' ? kind.old.fact : s.phase === 'nebula' ? 'The outer layers drift away. Lighter now, the star lets its planets move outwards.' : REMNANTS[s.phase].fact,
@@ -76,6 +95,8 @@ function createStar(type) {
         update(dt, speed, running) {
             let passed = 0, event = null;
             s.since += dt;
+            // the hot disc fades once there is nothing left to swallow
+            if (s.phase === 'blackhole') s.feed += ((type === 'blackhole' ? 0.55 : 0.3) - s.feed) * Math.min(1, dt / 12);
             if (s.phase === 'main') {
                 if (running) passed = dt * speed * kind.rate;
                 s.age += passed;
@@ -139,24 +160,6 @@ function drawStar(pen, star, x, y, px, tilt, time, W, H) {
             pen.lineTo(x + Math.cos(dir + 0.09) * long, y + Math.sin(dir + 0.09) * long * tilt);
             pen.fill();
         }
-    }
-    if (star.phase === 'blackhole') {
-        const r = px.radius;
-        const disc = (from, to) => {                               // hot gas circling the hole
-            for (let i = 0; i < 9; i++) {
-                const k = 1.5 + i * 0.22;
-                pen.strokeStyle = `rgba(255, ${220 - i * 18}, ${160 - i * 17}, ${0.75 - i * 0.07})`;
-                pen.lineWidth = r * 0.2;
-                pen.beginPath(); pen.ellipse(x, y, r * k, r * k * 0.34, 0, from, to); pen.stroke();
-            }
-        };
-        disc(Math.PI, 2 * Math.PI);
-        pen.globalCompositeOperation = 'source-over';
-        pen.fillStyle = '#000'; pen.beginPath(); pen.arc(x, y, r, 0, 2 * Math.PI); pen.fill();
-        pen.globalCompositeOperation = 'lighter';
-        pen.strokeStyle = 'rgba(255, 214, 160, 0.9)'; pen.lineWidth = 2;
-        pen.beginPath(); pen.arc(x, y, r * 1.08, 0, 2 * Math.PI); pen.stroke();   // bent light
-        disc(0, Math.PI);
     }
     pen.restore();
 }

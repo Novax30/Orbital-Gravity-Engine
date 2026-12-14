@@ -69,7 +69,7 @@ requestAnimationFrame(() => setTimeout(() => {
         const hit = planetAt(e.clientX, e.clientY);
         if (hit) return openPlanet(hit);
         const from = toWorld(e.clientX, e.clientY), r = Math.hypot(from.x, from.y);
-        if (r < star.radius() + 0.11) return say('Too close to the star. Start further out.');
+        if (r < (star.phase === 'blackhole' ? 0.18 : star.radius() + 0.11)) return say('Too close to the star. Start further out.');
         if (r > 3) return say('Too far out. Start closer to the star.');
         if (planets.length >= MAX) return say('This system is full. Remove a planet first.');
         aim = { from, to: from, sx: e.clientX, sy: e.clientY, moved: false };
@@ -175,7 +175,7 @@ requestAnimationFrame(() => setTimeout(() => {
         for (const k in done) $('goal-' + k).classList.toggle('done', done[k]);
     }
     function readout() {
-        $('age').textContent = Math.round(years).toLocaleString('en-US') + ' million years';
+        $('age').textContent = years >= 1000 ? (years / 1000).toFixed(2) + ' billion years' : Math.round(years) + ' million years';
         $('note').textContent = noteTime > 0 ? note : open ? '' : aim ? (launchVelocity().snap ? 'Release for a circular orbit' : 'Release to launch') : '';
         $('hint').hidden = !!open;
         starCard();
@@ -201,6 +201,12 @@ requestAnimationFrame(() => setTimeout(() => {
     }
     function collisions() {
         for (const p of planets) if (Math.hypot(p.x, p.y) < star.radius()) {
+            if (star.phase === 'blackhole') {
+                crash('tidal', p.x, p.y, p.vx, p.vy);
+                star.feed = 1;
+                say('The black hole\'s tides tore ' + p.name + ' apart.');
+                return remove([p]);
+            }
             crash('star', p.x, p.y, p.vx, p.vy);
             say(star.phase === 'old' ? p.name + ' was swallowed by the swelling star.' : p.name + ' fell into the star.');
             return remove([p]);
@@ -231,6 +237,11 @@ requestAnimationFrame(() => setTimeout(() => {
         if (event === 'old') say(star.fact());
         if (event === 'nebula') say('The star is shedding its outer layers.');
         if (event === 'whitedwarf') { done.death = true; say('Only a white dwarf is left.'); }
+        if (event === 'collapse') {
+            done.death = true;
+            say('No explosion. The core collapses into a black hole.');
+            if (open) closePlanet();
+        }
         if (event === 'supernova') {
             done.death = true;
             say('Supernova! The blast strips the air from every planet.');
@@ -266,8 +277,8 @@ requestAnimationFrame(() => setTimeout(() => {
             p.heat *= Math.exp(-dt / 5);                      // impact heat slowly radiates away
             p.temp += (c.temp + p.heat - p.temp) * ease; p.cloud += (c.cloud - p.cloud) * ease;
             p.shownAir += (p.air - p.shownAir) * ease; p.shownWater += (p.water - p.shownWater) * ease;
-            const lived = Math.min(passed, dt * speed * 4);    // life has its own pace, however fast the star ages
-            p.life = Math.max(0, Math.min(c.cap, p.life + (c.habitable ? lived * 0.8 : -lived * (p.temp > 420 ? 12 : 1.2))));
+            const lived = Math.min(passed, dt * speed * 50);   // millions of years; Earth needed about 4,000 to grow forests
+            p.life = Math.max(0, Math.min(c.cap, p.life + (c.habitable ? lived * 0.025 : -dt * speed * (p.temp > 420 ? 48 : 5))));
             if (!calm) { p.drift += dt * 0.008; if (!(drag && open === p)) p.yaw += dt * 0.045; }
             const o = elements(p);
             if (o.bound && speed) done.orbit = true;
@@ -284,7 +295,7 @@ requestAnimationFrame(() => setTimeout(() => {
     };
     const dry = p => p.climate.boiled || p.temp > 450;
     const look = (p, cx, cy, radius, sun) => ({
-        cx: cx * dpr, cy: (H - cy) * dpr, uRadius: radius * dpr, sun,
+        cx: cx * dpr, cy: (H - cy) * dpr, uRadius: radius * dpr, sun, light: star.shine(),
         uSea: view.seaLevel(dry(p) ? 0 : p.shownWater), uWater: dry(p) ? 0 : p.shownWater,
         uTemp: p.temp, uAir: p.shownAir, uCloud: p.temp > 450 ? 0 : p.cloud, uLife: Math.max(0, (p.life - 40) / 60), uTime: last / 1000,
         uSpin: spin(p.yaw, p.pitch), uCloudSpin: spin(p.yaw + p.drift, p.pitch),
@@ -319,15 +330,21 @@ requestAnimationFrame(() => setTimeout(() => {
             const s = toScreen(p.x, p.y), d = Math.hypot(p.x, p.y);
             view.planet(look(p, s.x, s.y, bulk(p), [-p.x / d * 0.92, -p.y / d * 0.92, 0.39]), true);
         };
-        order.filter(p => p.y > 0).forEach(paint);
-        if (star.phase !== 'blackhole') view.star(c.x * dpr, (H - c.y) * dpr, starSize() * dpr, calm ? 0 : last / 1000, star.look());
-        order.filter(p => p.y <= 0).forEach(paint);
+        if (star.phase === 'blackhole') {
+            const rs = k * 0.05;                       // horizon size on screen
+            view.blackHole(c.x * dpr, (H - c.y) * dpr, rs * dpr, calm ? 0 : last / 1000, star.feed);
+            order.filter(p => { const s = toScreen(p.x, p.y); return p.y <= 0 || Math.hypot(s.x - c.x, s.y - c.y) > rs * 2.6; }).forEach(paint);
+        } else {
+            order.filter(p => p.y > 0).forEach(paint);
+            view.star(c.x * dpr, (H - c.y) * dpr, starSize() * dpr, calm ? 0 : last / 1000, star.look());
+            order.filter(p => p.y <= 0).forEach(paint);
+        }
 
         // guides go on a second canvas, with holes where the bodies are
         pen.save();
         pen.beginPath(); pen.rect(0, 0, W, H);
         const hole = (x, y, rad) => { pen.moveTo(x + rad, y); pen.arc(x, y, rad, 0, 2 * Math.PI); };
-        hole(c.x, c.y, starSize() * (star.phase === 'blackhole' ? 3.4 : 1.1));
+        hole(c.x, c.y, star.phase === 'blackhole' ? k * 0.14 : starSize() * 1.1);
         for (const p of planets) { const s = toScreen(p.x, p.y); hole(s.x, s.y, bulk(p) * 1.15); }
         pen.clip('evenodd');
         const zone = Math.sqrt(star.light()), near = WARM[0] * zone * k, far = WARM[1] * zone * k;

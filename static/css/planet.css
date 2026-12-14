@@ -77,3 +77,5 @@ aside[hidden], #back[hidden], #empty[hidden], #hint[hidden] { display: none; }
     #star-fact, #star-mass { display: none; }
     .star-card h2 { display: block !important; font-size: 14px; margin: 0; }
 }
+.stars button[data-star="blackhole"] { grid-column: 1 / -1; }
+@media (max-width: 800px) { .stars { grid-template-columns: repeat(3, 1fr); } .stars button[data-star="blackhole"] { grid-column: span 2; } }
