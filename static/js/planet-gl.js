@@ -199,12 +199,12 @@ void main() {
     vec3 x = right * p.x + up * p.y - fwd * 30.0, v = fwd;
     vec3 L = cross(x, v); float h2 = dot(L, L);
     vec3 glow = vec3(0.0); float clear = 1.0, closest = 100.0; bool caught = false;
-    for (int i = 0; i < 260; i++) {
+    for (int i = 0; i < 300; i++) {
         float r = length(x);
         closest = min(closest, r);
         if (r < 1.0) { caught = true; break; }
         if (r > 34.0 && dot(x, v) > 0.0) break;
-        float step_ = clamp(0.07 * (r - 0.6), 0.02, 2.0);
+        float step_ = clamp(0.06 * (r - 0.6), 0.02, 2.0);
         vec3 before = x;
         v -= 1.5 * h2 * x / pow(r, 5.0) * step_;
         x += v * step_;
@@ -215,21 +215,23 @@ void main() {
                 float speed = sqrt(0.5 / (d - 1.0));
                 vec3 gas = normalize(vec3(q.z, 0.0, -q.x)) * speed;
                 float doppler = sqrt(1.0 - speed * speed) / (1.0 - dot(gas, -normalize(v)));
-                float g = doppler * sqrt(1.0 - 1.0 / d);      // Doppler and gravitational shift
+                // Doppler and gravitational shift. The left-right difference is softened so the disc reads evenly
+                float g = mix(1.0, doppler, 0.3) * sqrt(1.0 - 1.0 / d);
                 float turn = uTime * 9.0 * pow(d, -1.5), c = cos(turn), s_ = sin(turn);
                 vec2 w = mat2(c, s_, -s_, c) * q.xz / d;
-                float streak = fbm(vec3(w * 2.2, d * 4.2), 5);          // lanes drawn out by shearing gas
-                float knots = fbm(vec3(w * 7.0, d * 1.7), 4);
+                float streak = fbm(vec3(w * 1.6, d * 1.7), 3);          // soft lanes drawn out by shearing gas
                 float heat = pow(3.0 / d, 0.75) * g;
                 vec3 colour = mix(vec3(0.85, 0.2, 0.03), vec3(1.0, 0.62, 0.22), smoothstep(0.3, 0.65, heat));
                 colour = mix(colour, vec3(1.0, 0.95, 0.88), smoothstep(0.65, 1.0, heat));
                 float fade = smoothstep(3.0, 3.4, d) * smoothstep(9.5, 5.0, d);
-                float power = pow(g, 3.0) * pow(3.0 / d, 1.9) * (0.08 + 3.0 * pow(streak, 3.0) + 1.3 * pow(knots, 4.0)) * 2.6 * uFeed;
+                float power = pow(g, 3.0) * pow(3.0 / d, 1.9) * (0.55 + 0.9 * streak * streak) * 1.9 * uFeed;
                 glow += clear * colour * power * fade;
                 clear *= 1.0 - fade * clamp(uFeed, 0.0, 0.93);
             }
         }
     }
+    // the shadow's true edge is where light passes at 2.6 radii; fade across one pixel to keep it smooth
+    float open_ = smoothstep(-1.2, 1.2, (sqrt(h2) - 2.598) * uRadius);
     vec3 back = vec3(0.0);
     if (!caught) {
         vec3 bend = normalize(v);
@@ -245,7 +247,7 @@ void main() {
     glow += vec3(1.0, 0.55, 0.24) * uFeed * 0.05 / (1.0 + dot(p, p) * 0.05) * smoothstep(EDGE, 4.0, far) * (caught ? 0.0 : 1.0);
     // gravity focuses the starlight behind the hole, brightening it in a ring
     back *= 1.0 + 2.2 * exp(-pow((closest - 3.2) / 1.3, 2.0)) * (1.0 - min(uFeed, 1.0));
-    vec3 colour = glow + back * clear;
+    vec3 colour = glow + back * clear * open_;
     colour = clamp((colour * (2.51 * colour + 0.03)) / (colour * (2.43 * colour + 0.59) + 0.14), 0.0, 1.0);
     float alpha = smoothstep(EDGE, EDGE * 0.8, far);
     o = vec4(pow(colour, vec3(1.0 / 2.2)) * alpha, alpha);

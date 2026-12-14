@@ -28,7 +28,7 @@ const STARS = {
         end: 'collapse', remnant: 'blackhole', left: 20 },
     feeding: { label: 'Feeding black hole', mass: 10, light: 1, life: Infinity, rate: 50, radius: 0.22, left: 10, remnant: 'blackhole',
         feeding: 30000, look: { ...BLUE, grain: 10, spots: 0 }, shine: [1.3, 0.98, 0.74],
-        fact: 'Its glowing gas is as bright as 30,000 Suns and boils planets away, even outside the red circle.' },
+        fact: 'Its glowing gas is as bright as 30,000 Suns and boils planets away, even far from it.' },
     quiet: { label: 'Quiet black hole', mass: 10, light: 1, life: Infinity, rate: 50, radius: 0.22, left: 10, remnant: 'blackhole',
         look: { ...BLUE, grain: 10, spots: 0 }, shine: [1, 1, 1], fact: '' },
 };
@@ -38,7 +38,7 @@ const REMNANTS = {
     neutron: { name: 'Neutron star (pulsar)', light: 1e-6, radius: 0.035, shine: [0.025, 0.035, 0.07], look: { ...BLUE, grain: 9, spots: 0 },
         fact: 'A city-sized spinning core. 86% of the mass was blown away at once, so nothing can hold the planets.' },
     blackhole: { name: 'Black hole', light: 1e-6, radius: 0.22, shine: [0.012, 0.016, 0.03], look: { ...BLUE, grain: 9, spots: 0 },
-        fact: 'It gives off no light. Planets outside the red circle orbit safely in the dark. Cross the circle and tides tear them apart.' },
+        fact: 'It gives off no light. Planets can orbit it safely in the dark. Inside the red circle, shown as you launch, tides tear them apart.' },
 };
 const NEBULA_SECONDS = 20, SUN_LEFT = 0.54;
 

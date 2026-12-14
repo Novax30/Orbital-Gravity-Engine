@@ -392,7 +392,7 @@ requestAnimationFrame(() => setTimeout(() => {
         for (const p of planets) { const o = elements(p); if (o.bound) orbitPath(o); }
         pen.restore();
 
-        if (star.phase === 'blackhole') {                  // inside this line, tides beat a planet's own gravity
+        if (star.phase === 'blackhole' && aim) {           // shown while launching: inside this line, tides beat a planet's own gravity
             const edge = star.radius() * k;
             pen.save();
             pen.setLineDash([6, 6]); pen.strokeStyle = 'rgba(255, 110, 100, 0.85)'; pen.lineWidth = 1.5;
