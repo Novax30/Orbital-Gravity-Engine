@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Free Universe</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/universe.css">
+</head>
+<body>
+<canvas id="space" aria-label="Your universe. Drag to turn, scroll or pinch to zoom, click to place things."></canvas>
+<canvas id="effects" aria-hidden="true"></canvas>
+
+<header>
+    <h1>Free Universe</h1>
+    <div id="clock">0 million years</div>
+    <dl class="figures">
+        <div><dt>Stars</dt><dd id="alive">–</dd></div>
+        <div><dt>Half lie within</dt><dd id="spread">–</dd></div>
+        <div><dt>Destroyed</dt><dd id="lost">–</dd></div>
+    </dl>
+</header>
+
+<div class="tabs">
+    <button id="open-laws" aria-expanded="false">Laws</button>
+    <button id="open-facts" aria-expanded="false">Facts</button>
+</div>
+
+<aside id="laws" class="glass">
+    <h2>Laws of physics</h2>
+    <div id="bent">The laws are as we know them</div>
+    <label for="gravity">Gravity <output id="gravity-out"></output></label>
+    <input id="gravity" type="range" min="0" max="4" step="0.1" value="1">
+    <label for="dark">Dark matter <output id="dark-out"></output></label>
+    <input id="dark" type="range" min="0" max="3" step="0.1" value="1">
+    <label for="lambda">Dark energy <output id="lambda-out"></output></label>
+    <input id="lambda" type="range" min="0" max="5" step="1" value="1">
+    <label for="light">Speed of light <output id="light-out"></output></label>
+    <input id="light" type="range" min="0" max="100" step="1" value="100">
+    <h3>What if…</h3>
+    <div class="chips">
+        <button data-whatif="freeze">Light froze</button>
+        <button data-whatif="slow">Light was slow</button>
+        <button data-whatif="nodark">No dark matter</button>
+        <button data-whatif="heavy">Gravity tripled</button>
+        <button data-whatif="rip">Space pushed hard</button>
+        <button data-whatif="reset" class="reset">Restore our laws</button>
+    </div>
+    <label class="check"><input id="show-dark" type="checkbox" checked> Show dark matter</label>
+    <label class="check"><input id="god" type="checkbox"> See what light cannot show</label>
+</aside>
+
+<aside id="facts" class="glass" aria-live="polite">
+    <div class="eyebrow">Matter of fact</div>
+    <h2 id="fact-title"></h2>
+    <p id="fact-live" class="live"></p>
+    <h3>In our universe</h3>
+    <div id="fact-real"></div>
+    <h3>In this model</h3>
+    <p id="fact-here"></p>
+</aside>
+
+<div id="frozen" hidden>
+    <strong>Light is frozen.</strong>
+    <span>Nothing moves and nothing can be seen.</span>
+    <button id="look">Look anyway</button>
+</div>
+
+<div class="dock">
+    <div id="hint">Drag to turn, scroll to zoom</div>
+    <nav class="glass" aria-label="Add things and control time">
+        <span class="group">
+            <button data-tool="galaxy" aria-pressed="false">+ Galaxy</button>
+            <button data-tool="hole" aria-pressed="false">+ Black hole</button>
+            <button data-tool="anti" aria-pressed="false">+ Antimatter</button>
+            <button data-tool="giant" aria-pressed="false">+ Giant star</button>
+        </span>
+        <span class="group">
+            <button id="play">Pause</button>
+            <button id="restart">Restart</button>
+            <label class="speed">Speed <input id="speed" type="range" min="0.5" max="4" step="0.5" value="1"><output id="speed-out">1×</output></label>
+            <select id="scene" aria-label="Start with">
+                <option value="one">One galaxy</option>
+                <option value="two">Two galaxies colliding</option>
+                <option value="young">A young universe</option>
+                <option value="empty">Empty space</option>
+            </select>
+            <select id="quality" aria-label="Detail">
+                <option value="low">Low detail</option>
+                <option value="medium">Medium detail</option>
+                <option value="high">High detail</option>
+            </select>
+        </span>
+    </nav>
+</div>
+<p id="unsupported" hidden>This browser can't run the simulation. Try a recent version of Chrome, Edge, Firefox or Safari on a computer.</p>
+<script src="/static/js/universe/sim.js"></script>
+<script src="/static/js/universe/render.js"></script>
+<script src="/static/js/universe/facts.js"></script>
+<script src="/static/js/universe/main.js"></script>
+</body>
+</html>

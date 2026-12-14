@@ -695,6 +695,10 @@ def index():
 def galaxy():
     return app.send_static_file('galaxy.html')
 
+@app.route('/universe')
+def universe():
+    return app.send_static_file('universe.html')
+
 @app.route('/planet')
 def planet():
     return app.send_static_file('planet.html')
