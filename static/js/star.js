@@ -26,7 +26,7 @@ const STARS = {
         old: { seconds: 12, myr: 0.7, radius: 0.42, light: 1.5, look: { ...RED, grain: 3, spots: 0 }, shine: [1.15, 0.66, 0.4],
             name: 'Red supergiant', fact: 'The core is about to collapse under its own gravity.' },
         end: 'collapse', remnant: 'blackhole', left: 20 },
-    blackhole: { label: 'Black hole', mass: 10, light: 1, life: Infinity, rate: 50, radius: 0.35, left: 10, remnant: 'blackhole',
+    blackhole: { label: 'Black hole', mass: 10, light: 1, life: Infinity, rate: 50, radius: 0.22, left: 10, remnant: 'blackhole',
         look: { ...BLUE, grain: 10, spots: 0 }, shine: [1, 1, 1], fact: '' },
 };
 const REMNANTS = {
@@ -34,7 +34,7 @@ const REMNANTS = {
         fact: 'The hot, Earth-sized core of the old star. It gives little light, so its planets freeze.' },
     neutron: { name: 'Neutron star (pulsar)', light: 1e-6, radius: 0.035, shine: [0.025, 0.035, 0.07], look: { ...BLUE, grain: 9, spots: 0 },
         fact: 'A city-sized spinning core. 86% of the mass was blown away at once, so nothing can hold the planets.' },
-    blackhole: { name: 'Black hole', light: 1e-6, radius: 0.35, shine: [0.11, 0.07, 0.04], look: { ...BLUE, grain: 9, spots: 0 },
+    blackhole: { name: 'Black hole', light: 1e-6, radius: 0.22, shine: [0.11, 0.07, 0.04], look: { ...BLUE, grain: 9, spots: 0 },
         fact: 'Far away it pulls like any star of the same mass, so planets keep orbiting. Come close and tides tear them apart.' },
 };
 const NEBULA_SECONDS = 20, SUN_LEFT = 0.54;

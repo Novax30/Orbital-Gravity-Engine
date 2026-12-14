@@ -187,7 +187,7 @@ uniform vec2 uRes, uCentre; uniform float uRadius, uTime, uFeed;
 out vec4 o;
 ${NOISE}
 ${STARFIELD}
-const float EDGE = 16.0;
+const float EDGE = 12.0;
 void main() {
     vec2 p = (gl_FragCoord.xy - uCentre) / uRadius;
     float far = length(p);
@@ -220,7 +220,7 @@ void main() {
                 vec3 colour = mix(vec3(0.85, 0.2, 0.03), vec3(1.0, 0.62, 0.22), smoothstep(0.3, 0.65, heat));
                 colour = mix(colour, vec3(1.0, 0.95, 0.88), smoothstep(0.65, 1.0, heat));
                 float fade = smoothstep(3.0, 3.5, d) * smoothstep(8.0, 5.5, d);
-                float power = pow(g, 3.0) * pow(3.0 / d, 1.6) * (0.25 + 1.8 * streak * streak) * 2.6 * uFeed;
+                float power = pow(g, 3.0) * pow(3.0 / d, 1.6) * (0.25 + 1.8 * streak * streak) * 1.7 * uFeed;
                 glow += clear * colour * power * fade;
                 clear *= 1.0 - fade * clamp(0.9 * uFeed + 0.1, 0.0, 0.95);
             }
@@ -229,7 +229,8 @@ void main() {
     vec3 back = vec3(0.0);
     if (!caught) {
         vec3 bend = normalize(v);
-        vec2 shift = vec2(dot(bend, right), dot(bend, up)) * smoothstep(EDGE, EDGE * 0.45, far);
+        // bend the background by an amount that matches the size of the hole on screen
+        vec2 shift = vec2(dot(bend, right), dot(bend, up)) * (5.0 * uRadius * 0.9 / uRes.y) * smoothstep(EDGE, EDGE * 0.4, far);
         vec3 view = normalize(vec3((gl_FragCoord.xy - uRes * 0.5) / uRes.y * 0.9 + shift, -1.0));
         back = texture(uSkyMap, view).rgb + stars(view);
     }
@@ -356,7 +357,7 @@ function createPlanetView(canvas) {
         },
         blackHole(cx, cy, radius, time, feed) {
             const { prog, u } = hole;
-            scissor(cx, cy, radius * 16);
+            scissor(cx, cy, radius * 12);
             gl.useProgram(prog);
             gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_CUBE_MAP, sky); gl.uniform1i(u.uSkyMap, 1);
             gl.uniform2f(u.uRes, canvas.width, canvas.height); gl.uniform2f(u.uCentre, cx, cy);

@@ -69,7 +69,7 @@ requestAnimationFrame(() => setTimeout(() => {
         const hit = planetAt(e.clientX, e.clientY);
         if (hit) return openPlanet(hit);
         const from = toWorld(e.clientX, e.clientY), r = Math.hypot(from.x, from.y);
-        if (r < (star.phase === 'blackhole' ? 0.18 : star.radius() + 0.11)) return say('Too close to the star. Start further out.');
+        if (r < (star.phase === 'blackhole' ? 0.13 : star.radius() + 0.11)) return say('Too close to the star. Start further out.');
         if (r > 3) return say('Too far out. Start closer to the star.');
         if (planets.length >= MAX) return say('This system is full. Remove a planet first.');
         aim = { from, to: from, sx: e.clientX, sy: e.clientY, moved: false };
@@ -331,7 +331,7 @@ requestAnimationFrame(() => setTimeout(() => {
             view.planet(look(p, s.x, s.y, bulk(p), [-p.x / d * 0.92, -p.y / d * 0.92, 0.39]), true);
         };
         if (star.phase === 'blackhole') {
-            const rs = k * 0.05;                       // horizon size on screen
+            const rs = k * 0.028;                       // horizon size on screen
             view.blackHole(c.x * dpr, (H - c.y) * dpr, rs * dpr, calm ? 0 : last / 1000, star.feed);
             order.filter(p => { const s = toScreen(p.x, p.y); return p.y <= 0 || Math.hypot(s.x - c.x, s.y - c.y) > rs * 2.6; }).forEach(paint);
         } else {
@@ -344,7 +344,7 @@ requestAnimationFrame(() => setTimeout(() => {
         pen.save();
         pen.beginPath(); pen.rect(0, 0, W, H);
         const hole = (x, y, rad) => { pen.moveTo(x + rad, y); pen.arc(x, y, rad, 0, 2 * Math.PI); };
-        hole(c.x, c.y, star.phase === 'blackhole' ? k * 0.14 : starSize() * 1.1);
+        hole(c.x, c.y, star.phase === 'blackhole' ? k * 0.08 : starSize() * 1.1);
         for (const p of planets) { const s = toScreen(p.x, p.y); hole(s.x, s.y, bulk(p) * 1.15); }
         pen.clip('evenodd');
         const zone = Math.sqrt(star.light()), near = WARM[0] * zone * k, far = WARM[1] * zone * k;
