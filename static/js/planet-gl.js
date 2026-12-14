@@ -83,6 +83,7 @@ uniform vec2 uRes, uCentre;
 uniform float uRadius, uSea, uTemp, uAir, uCloud, uLife, uTime, uWater;
 uniform mat3 uSpin, uCloudSpin;
 uniform vec3 uSun, uLight;
+uniform float uPan;
 uniform float uSprite;     // 1: draw only the planet, over what is already there
 out vec4 o;
 #define SUN uSun
@@ -95,6 +96,7 @@ void main() {
     vec2 p = (gl_FragCoord.xy - uCentre) / uRadius;
     float r = length(p), px = 1.0 / uRadius;
     vec3 view = normalize(vec3((gl_FragCoord.xy - uRes * 0.5) / uRes.y * 0.9, -1.0));
+    view.xz = mat2(cos(uPan), sin(uPan), -sin(uPan), cos(uPan)) * view.xz;
     vec3 colour = uSprite > 0.5 ? vec3(0.0) : texture(uSkyMap, view).rgb + stars(view);
     float alpha = 0.0;
     float air = clamp(uAir, 0.0, 3.0);
@@ -183,7 +185,7 @@ void main() {
 const HOLE_FS = `#version 300 es
 precision highp float; precision highp int;
 uniform samplerCube uSkyMap;
-uniform vec2 uRes, uCentre; uniform float uRadius, uTime, uFeed, uTilt;
+uniform vec2 uRes, uCentre; uniform float uRadius, uTime, uFeed, uTilt, uPan;
 out vec4 o;
 ${NOISE}
 ${STARFIELD}
@@ -234,11 +236,15 @@ void main() {
         // bend the background by an amount that matches the size of the hole on screen
         vec2 shift = vec2(dot(bend, right), dot(bend, up)) * (5.0 * uRadius * 0.9 / uRes.y) * smoothstep(EDGE, EDGE * 0.4, far);
         vec3 view = normalize(vec3((gl_FragCoord.xy - uRes * 0.5) / uRes.y * 0.9 + shift, -1.0));
+        view.xz = mat2(cos(uPan), sin(uPan), -sin(uPan), cos(uPan)) * view.xz;
         back = texture(uSkyMap, view).rgb + stars(view);
     }
     // starlight that grazes the hole piles up into a thin ring around the shadow
     if (!caught) glow += vec3(1.0, 0.86, 0.66) * exp(-pow((closest - 1.55) * 4.5, 2.0)) * (0.07 + 0.3 * uFeed);
+    if (!caught) glow += vec3(0.7, 0.82, 1.0) * (1.0 - min(uFeed, 1.0)) * 0.22 * exp(-pow((closest - 1.57) * 6.0, 2.0));
     glow += vec3(1.0, 0.55, 0.24) * uFeed * 0.05 / (1.0 + dot(p, p) * 0.05) * smoothstep(EDGE, 4.0, far) * (caught ? 0.0 : 1.0);
+    // gravity focuses the starlight behind the hole, brightening it in a ring
+    back *= 1.0 + 2.2 * exp(-pow((closest - 3.2) / 1.3, 2.0)) * (1.0 - min(uFeed, 1.0));
     vec3 colour = glow + back * clear;
     colour = clamp((colour * (2.51 * colour + 0.03)) / (colour * (2.43 * colour + 0.59) + 0.14), 0.0, 1.0);
     float alpha = smoothstep(EDGE, EDGE * 0.8, far);
@@ -349,7 +355,7 @@ function createPlanetView(canvas) {
             return heights[a] + (heights[Math.min(a + 1, heights.length - 1)] - heights[a]) * (i - a);
         },
         // The starry background for the whole screen
-        sky() { this.planet({ cx: -9999, cy: -9999, uRadius: 1, uSea: 0, uTemp: 288, uAir: 0, uCloud: 0, uLife: 0, uTime: 0, uWater: 0, uSpin: IDENTITY, uCloudSpin: IDENTITY }, false); },
+        sky(pan) { this.planet({ cx: -9999, cy: -9999, uRadius: 1, uSea: 0, uTemp: 288, uAir: 0, uCloud: 0, uLife: 0, uTime: 0, uWater: 0, uSpin: IDENTITY, uCloudSpin: IDENTITY, pan }, false); },
         star(cx, cy, radius, time, colours) {
             const { prog, u } = star;
             scissor(cx, cy, radius * 6);
@@ -360,13 +366,13 @@ function createPlanetView(canvas) {
             gl.drawArrays(gl.TRIANGLES, 0, 3);
             gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
         },
-        blackHole(cx, cy, radius, time, feed, tilt) {
+        blackHole(cx, cy, radius, time, feed, tilt, pan) {
             const { prog, u } = hole;
             scissor(cx, cy, radius * 12);
             gl.useProgram(prog);
             gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_CUBE_MAP, sky); gl.uniform1i(u.uSkyMap, 1);
             gl.uniform2f(u.uRes, canvas.width, canvas.height); gl.uniform2f(u.uCentre, cx, cy);
-            gl.uniform1f(u.uRadius, radius); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uFeed, feed); gl.uniform1f(u.uTilt, tilt);
+            gl.uniform1f(u.uRadius, radius); gl.uniform1f(u.uTime, time); gl.uniform1f(u.uFeed, feed); gl.uniform1f(u.uTilt, tilt); gl.uniform1f(u.uPan, pan);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
             gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
         },
@@ -381,7 +387,7 @@ function createPlanetView(canvas) {
             gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_CUBE_MAP, sky); gl.uniform1i(u.uSkyMap, 1);
             gl.uniform2f(u.uRes, canvas.width, canvas.height);
             gl.uniform2f(u.uCentre, v.cx, v.cy);
-            gl.uniform1f(u.uSprite, sprite ? 1 : 0);
+            gl.uniform1f(u.uSprite, sprite ? 1 : 0); gl.uniform1f(u.uPan, v.pan || 0);
             gl.uniform3fv(u.uSun, v.sun || [-0.69, 0.364, 0.627]);
             gl.uniform3fv(u.uLight, v.light || [1, 1, 1]);
             for (const k of ['uRadius', 'uSea', 'uTemp', 'uAir', 'uCloud', 'uLife', 'uTime', 'uWater']) gl.uniform1f(u[k], v[k]);

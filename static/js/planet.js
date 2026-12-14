@@ -14,6 +14,9 @@ requestAnimationFrame(() => setTimeout(() => {
     let star = createStar('sun');
     let TILT = 0.56;                       // how steeply we look down on the orbits
     const tiltFor = () => star.phase === 'blackhole' ? 0.22 : 0.56;   // nearly edge-on shows light bending
+    let turn = 0, camera = null, swing = null;       // camera: the tilt you chose, once you touch it
+    const turned = (x, y) => ({ x: x * Math.cos(turn) - y * Math.sin(turn), y: x * Math.sin(turn) + y * Math.cos(turn) });
+    const setTilt = v => { camera = TILT = Math.max(0.06, Math.min(1, v)); };
     const effects = createEffects();
     let slow = 0, shake = 0;
 
@@ -42,8 +45,11 @@ requestAnimationFrame(() => setTimeout(() => {
     const room = () => wide() ? W - 356 : W;
     const centre = () => ({ x: room() / 2, y: wide() ? H * 0.5 : H * 0.66 });
     const scale = () => Math.min(room() / 4.2, H / (wide() ? 2.5 : 4.4)) * zoom;
-    const toScreen = (x, y) => ({ x: centre().x + x * scale(), y: centre().y - y * scale() * TILT });
-    const toWorld = (sx, sy) => ({ x: (sx - centre().x) / scale(), y: -(sy - centre().y) / (scale() * TILT) });
+    const toScreen = (x, y) => { const v = turned(x, y); return { x: centre().x + v.x * scale(), y: centre().y - v.y * scale() * TILT }; };
+    const toWorld = (sx, sy) => {
+        const x = (sx - centre().x) / scale(), y = -(sy - centre().y) / (scale() * TILT);
+        return { x: x * Math.cos(turn) + y * Math.sin(turn), y: y * Math.cos(turn) - x * Math.sin(turn) };
+    };
     const size = () => Math.max(11, Math.min(30, scale() * 0.085));
     const starSize = () => Math.max(star.phase === 'neutron' ? 5 : 8, star.radius() * scale() * 1.36);
     const bulk = p => size() * Math.min(1.5, Math.cbrt(Math.max(0.08, p.mass)));    // merged planets are bigger
@@ -65,6 +71,7 @@ requestAnimationFrame(() => setTimeout(() => {
     const planetAt = (sx, sy) => planets.find(p => { const s = toScreen(p.x, p.y); return Math.hypot(sx - s.x, sy - s.y) < bulk(p) + 12; });
     canvas.style.touchAction = lines.style.touchAction = 'none';
     lines.addEventListener('pointerdown', e => {
+        if (e.button === 2 && !open) { lines.setPointerCapture(e.pointerId); swing = { x: e.clientX, y: e.clientY }; aim = null; return; }
         if (e.button) return;
         lines.setPointerCapture(e.pointerId);
         if (open) { drag = { x: e.clientX, y: e.clientY }; return; }
@@ -76,8 +83,12 @@ requestAnimationFrame(() => setTimeout(() => {
         if (planets.length >= MAX) return say('This system is full. Remove a planet first.');
         aim = { from, to: from, sx: e.clientX, sy: e.clientY, moved: false };
     });
+    lines.addEventListener('contextmenu', e => e.preventDefault());
     lines.addEventListener('pointermove', e => {
-        if (drag) {
+        if (swing) {                               // right-drag moves the camera
+            turn += (e.clientX - swing.x) * 0.006; setTilt(TILT + (e.clientY - swing.y) * 0.004);
+            swing = { x: e.clientX, y: e.clientY };
+        } else if (drag) {
             open.yaw -= (e.clientX - drag.x) * 0.006; open.pitch = Math.max(-1.2, Math.min(1.2, open.pitch - (e.clientY - drag.y) * 0.006));
             drag = { x: e.clientX, y: e.clientY };
         } else if (aim) {
@@ -86,7 +97,7 @@ requestAnimationFrame(() => setTimeout(() => {
         } else lines.style.cursor = !open && planetAt(e.clientX, e.clientY) ? 'pointer' : open ? 'grab' : 'crosshair';
     });
     lines.addEventListener('pointerup', () => {
-        drag = null;
+        drag = swing = null;
         if (!aim) return;
         const { vx, vy, snap } = launchVelocity();
         const p = makePlanet(aim.from.x, aim.from.y, vx, vy);
@@ -94,7 +105,9 @@ requestAnimationFrame(() => setTimeout(() => {
         if (!snap && !elements(p).bound) say(p.name + ' is too fast and will escape.');
         aim = null; list();
     });
-    lines.addEventListener('pointercancel', () => { drag = aim = null; });
+    lines.addEventListener('pointercancel', () => { drag = aim = swing = null; });
+    $('tilt').oninput = e => setTilt(+e.target.value);
+    $('turn').oninput = e => { turn = +e.target.value; };
     lines.addEventListener('wheel', e => {
         e.preventDefault();
         const f = Math.exp(-Math.sign(e.deltaY) * 0.08);
@@ -108,7 +121,7 @@ requestAnimationFrame(() => setTimeout(() => {
     $('back').onclick = closePlanet;
     $('remove').onclick = () => { planets = planets.filter(p => p !== open); closePlanet(); };
     function restart(type) {
-        star = createStar(type); setStarPull(1); TILT = tiltFor();
+        star = createStar(type); setStarPull(1); TILT = camera ?? tiltFor();
         effects.clear(); planets = []; years = 0; made = 0; noteTime = 0; list(); starCard();
     }
     $('clear').onclick = () => { done.orbit = done.warm = done.forest = done.death = false; restart(star.type); };
@@ -180,6 +193,9 @@ requestAnimationFrame(() => setTimeout(() => {
         $('age').textContent = years >= 1000 ? (years / 1000).toFixed(2) + ' billion years' : Math.round(years) + ' million years';
         $('note').textContent = noteTime > 0 ? note : open ? '' : aim ? (launchVelocity().snap ? 'Release for a circular orbit' : 'Release to launch') : '';
         $('hint').hidden = !!open;
+        $('camera').hidden = !!open;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        $('tilt').value = TILT; $('turn').value = turn;
         starCard();
         if (!open) return rows();
         const c = open.climate, days = yearDays(open);
@@ -263,7 +279,7 @@ requestAnimationFrame(() => setTimeout(() => {
         setStarPull(star.pull());
         if (event) starEvent(event);
         slow -= dt; shake = Math.max(0, shake - dt * 2.5);
-        TILT += (tiltFor() - TILT) * (1 - Math.exp(-dt * 1.2));
+        TILT += ((camera ?? tiltFor()) - TILT) * (1 - Math.exp(-dt * 1.2));
         const moved = dt * 0.12 * speed * (slow > 0 ? 0.5 : 1);   // slow motion just after a crash
         const steps = Math.ceil(moved / 0.002);                   // orbits run on a slower clock so you can watch them
         for (let i = 0; i < steps; i++) { advance(planets, moved / steps); collisions(); }
@@ -337,23 +353,23 @@ requestAnimationFrame(() => setTimeout(() => {
             view.planet(look(open, centre().x, centre().y, radius), false);
             return;
         }
-        view.sky();
+        view.sky(turn);
         const c = centre(), k = scale();
         const jolt = () => (Math.random() - 0.5) * shake * shake * 12;
         lines.style.transform = canvas.style.transform = shake ? `translate(${jolt()}px, ${jolt()}px) scale(1.02)` : '';
-        const order = [...planets].sort((a, b) => b.y - a.y);        // far ones first
+        const order = [...planets].sort((a, b) => turned(b.x, b.y).y - turned(a.x, a.y).y);        // far ones first
         const paint = p => {
-            const s = toScreen(p.x, p.y), d = Math.hypot(p.x, p.y);
-            view.planet(look(p, s.x, s.y, bulk(p), [-p.x / d * 0.92, -p.y / d * 0.92, 0.39]), true);
+            const s = toScreen(p.x, p.y), d = Math.hypot(p.x, p.y), v = turned(p.x, p.y);
+            view.planet(look(p, s.x, s.y, bulk(p), [-v.x / d * 0.92, -v.y / d * 0.92, 0.39]), true);
         };
         if (star.phase === 'blackhole') {
             const rs = k * 0.032;                       // horizon size on screen
-            view.blackHole(c.x * dpr, (H - c.y) * dpr, rs * dpr, calm ? 0 : last / 1000, star.feed, TILT);
-            order.filter(p => { const s = toScreen(p.x, p.y); return p.y <= 0 || Math.hypot(s.x - c.x, s.y - c.y) > rs * 2.6; }).forEach(paint);
+            view.blackHole(c.x * dpr, (H - c.y) * dpr, rs * dpr, calm ? 0 : last / 1000, star.feed, TILT, turn);
+            order.filter(p => { const s = toScreen(p.x, p.y); return turned(p.x, p.y).y <= 0 || Math.hypot(s.x - c.x, s.y - c.y) > rs * 2.6; }).forEach(paint);
         } else {
-            order.filter(p => p.y > 0).forEach(paint);
+            order.filter(p => turned(p.x, p.y).y > 0).forEach(paint);
             view.star(c.x * dpr, (H - c.y) * dpr, starSize() * dpr, calm ? 0 : last / 1000, star.look());
-            order.filter(p => p.y <= 0).forEach(paint);
+            order.filter(p => turned(p.x, p.y).y <= 0).forEach(paint);
         }
 
         // guides go on a second canvas, with holes where the bodies are
@@ -411,7 +427,7 @@ requestAnimationFrame(() => setTimeout(() => {
         if (!window.PLANET_MANUAL) requestAnimationFrame(frame);
     }
 
-    window.planet = { frame, star: () => star, list: () => planets, open: openPlanet, close: closePlanet, screen: toScreen, done };
+    window.planet = { camera: (t, r) => { setTilt(t); turn = r; }, frame, star: () => star, list: () => planets, open: openPlanet, close: closePlanet, screen: toScreen, done };
     list();
     starCard();
     frame(0);
