@@ -59,6 +59,7 @@
     $('light').oninput = e => { sim.laws.light = lightFrom(+e.target.value); labels(); fact('light'); };
     for (const key of ['gravity', 'dark', 'lambda', 'light']) $(key).onfocus = () => fact(key);
 
+    for (const key of ['gravity', 'dark', 'lambda', 'light']) $(key).addEventListener('change', () => sound.tick());
     const WHATIF = {
         freeze: [{ light: 0 }, 'light'], slow: [{ light: 700 }, 'light'], nodark: [{ dark: 0 }, 'dark'],
         heavy: [{ gravity: 3 }, 'gravity'], rip: [{ lambda: 1000000 }, 'lambda'], reset: [{}, 'welcome'],
@@ -109,6 +110,91 @@
         live();
     }
 
+    // ---------- Sound: all made live in the browser, nothing to download ----------
+    const sound = {
+        on: true, ctx: null, master: null,
+        start() {
+            if (this.ctx || !window.AudioContext && !window.webkitAudioContext) return;
+            try {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                this.master = this.ctx.createGain(); this.master.gain.value = this.on ? 0.7 : 0;
+                const room = this.ctx.createConvolver(), len = this.ctx.sampleRate * 2.4, buf = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
+                for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+                room.buffer = buf; this.room = room;
+                const wet = this.ctx.createGain(); wet.gain.value = 0.45;
+                room.connect(wet); wet.connect(this.master); this.master.connect(this.ctx.destination);
+                this.drone();
+            } catch (e) { this.ctx = null; }
+            $('sound-hint').classList.add('gone');
+        },
+        set(on) { this.on = on; if (this.master) this.master.gain.setTargetAtTime(on ? 0.7 : 0, this.ctx.currentTime, 0.05); },
+        out(node) { node.connect(this.master); node.connect(this.room); },
+        // a low pad that swells, always playing underneath
+        drone() {
+            const c = this.ctx, t = c.currentTime, gain = c.createGain(), lp = c.createBiquadFilter();
+            lp.type = 'lowpass'; lp.frequency.value = 260;
+            gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(0.16, t + 6);
+            for (const [f, d] of [[55, -6], [55.4, 5], [82.4, 0], [110, 8]]) {
+                const o = c.createOscillator(); o.type = f > 100 ? 'sine' : 'sawtooth'; o.frequency.value = f; o.detune.value = d;
+                o.connect(lp);
+                o.start(t);
+            }
+            const lfo = c.createOscillator(), depth = c.createGain(); lfo.frequency.value = 0.07; depth.gain.value = 110;
+            lfo.connect(depth); depth.connect(lp.frequency); lfo.start(t);
+            lp.connect(gain); this.out(gain); this.pad = { gain, lp };
+        },
+        noise(seconds) {
+            const c = this.ctx, b = c.createBuffer(1, c.sampleRate * seconds, c.sampleRate), d = b.getChannelData(0);
+            for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+            const s = c.createBufferSource(); s.buffer = b; return s;
+        },
+        // a sine that falls in pitch, like a hit
+        boom(vol = 0.9, from = 110, to = 28, dur = 2.2) {
+            if (!this.ctx) return;
+            const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+            o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + dur * 0.6);
+            g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            o.connect(g); this.out(g); o.start(t); o.stop(t + dur);
+            this.sweep(0.35 * vol, 400, 60, 0.9);
+        },
+        // filtered noise that moves up or down: wind, whoosh, blast
+        sweep(vol, from, to, dur, q = 1.5) {
+            if (!this.ctx) return;
+            const c = this.ctx, t = c.currentTime, n = this.noise(dur + 0.2), f = c.createBiquadFilter(), g = c.createGain();
+            f.type = 'bandpass'; f.Q.value = q;
+            f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(to, t + dur);
+            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+            n.connect(f); f.connect(g); this.out(g); n.start(t);
+        },
+        // a bright chord that rises, for the title
+        shimmer() {
+            if (!this.ctx) return;
+            const c = this.ctx, t = c.currentTime;
+            [220, 330, 440, 660, 880].forEach((f, i) => {
+                const o = c.createOscillator(), g = c.createGain();
+                o.type = 'sine'; o.frequency.value = f; o.detune.value = i * 3;
+                g.gain.setValueAtTime(0.0001, t + i * 0.18); g.gain.exponentialRampToValueAtTime(0.07, t + i * 0.18 + 1.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 6);
+                o.connect(g); this.out(g); o.start(t + i * 0.18); o.stop(t + 6.2);
+            });
+        },
+        tone(freq, to, vol, dur, type = 'sine') {
+            if (!this.ctx) return;
+            const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+            o.type = type; o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
+            g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+            o.connect(g); this.out(g); o.start(t); o.stop(t + dur);
+        },
+        tick() { this.tone(660, 520, 0.05, 0.12); },
+        galaxy() { this.sweep(0.35, 120, 900, 1.8, 0.8); this.tone(110, 165, 0.12, 2.0); },
+        hole() { this.boom(0.55, 70, 24, 3.2); },
+        anti() { this.tone(1400, 90, 0.12, 1.4, 'sawtooth'); this.sweep(0.3, 3000, 300, 1.2, 3); },
+        giant() { this.tone(330, 660, 0.08, 1.2); this.sweep(0.12, 500, 2400, 1.0, 2); },
+        nova() { this.boom(0.8, 140, 30, 2.6); this.sweep(0.5, 1800, 120, 1.8, 0.7); },
+    };
+    $('sound').onclick = () => { sound.start(); sound.set(!sound.on); $('sound').textContent = sound.on ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', sound.on); };
+    // Browsers only allow sound after a click or key press
+    for (const kind of ['pointerdown', 'keydown']) addEventListener(kind, e => { if (e.target.id !== 'sound') sound.start(); }, { once: true });
+
     // ---------- Opening sequence ----------
     // Darkness and rising embers, a flash, the camera falling toward a galaxy, then the title in gold.
     const intro = { on: !window.UNIVERSE_NOINTRO, start: performance.now(), lit: false, ready: false, leaving: 0, embers: [] };
@@ -123,6 +209,7 @@
     function leave() {
         if (!intro.on || intro.leaving) return;
         intro.leaving = performance.now();
+        sound.sweep(0.5, 200, 2600, 2.4, 0.9); sound.boom(0.6, 90, 30, 2.2);
         $('intro').classList.add('lit', 'done');
         document.body.classList.remove('intro');
         setTimeout(() => { $('intro').hidden = true; }, 1600);
@@ -153,8 +240,8 @@
         const at = calm ? 0 : 2300;
         if (!intro.lit && t > at) {
             intro.lit = true;
-            $('flash').classList.add('go'); $('intro').classList.add('lit');
-            setTimeout(() => $('title-text').classList.add('show'), calm ? 0 : 500);
+            $('flash').classList.add('go'); $('intro').classList.add('lit'); sound.boom(1, 120, 26, 3.4);
+            setTimeout(() => { $('title-text').classList.add('show'); sound.shimmer(); }, calm ? 0 : 500);
             setTimeout(() => $('title').classList.add('show'), calm ? 0 : 1500);
             setTimeout(() => { $('title').classList.add('ready'); intro.ready = true; }, calm ? 0 : 4800);
         }
@@ -222,6 +309,7 @@
     // ---------- Adding things ----------
     function place(px, py) {
         const { at, eye } = spot(px, py);
+        sound[state.tool] && sound[state.tool]();
         if (state.tool === 'hole') sim.addHole(at);
         else if (state.tool === 'giant') sim.addGiant(at);
         else if (state.tool === 'galaxy') {
@@ -360,7 +448,7 @@
         for (const g of sim.giants.filter(g => sim.steps - g.born >= life)) {
             const at = sim.remove(g.slot);
             sim.star[g.slot] = 0;           // it exploded, it was not swallowed
-            if (at) flashes.push({ pos: at, age: 0 });
+            if (at) { flashes.push({ pos: at, age: 0 }); sound.nova(); }
         }
         sim.giants = sim.giants.filter(g => sim.steps - g.born < life);
     }

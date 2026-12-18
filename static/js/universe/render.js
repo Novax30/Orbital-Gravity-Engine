@@ -127,7 +127,7 @@ void main() {
         reddening = g * vec3(1.0, g, g * g);
     }
 
-    vec3 warm = vec3(1.0, 0.72, 0.45), blue = vec3(0.38, 0.55, 1.0);
+    vec3 warm = vec3(1.0, 0.72, 0.45), blue = vec3(0.30, 0.50, 1.0);
     float young = smoothstep(1.2, 5.0, r);
     vec3 tone = member ? mix(warm, blue, young * (0.35 + 0.65 * arm)) : look.rgb;
     vec3 jitter = vec3(0.0);
@@ -156,9 +156,9 @@ void main() {
         place(p.xyz + jitter * 0.6, mix(0.45, 1.25, h4), 1.0);
         vColour = vec3(0.55, 0.72, 0.9) * min(1.0, lane * (0.5 + h2)) * reddening.r;
     } else if (uLayer == 4) {       // clouds where stars are being born, along the arms
-        if (!member || h4 > 0.02 || arm < 0.55 || r < 2.2 || r > 12.0) { gl_Position = HIDE; return; }
-        place(p.xyz + jitter * 0.4, mix(0.3, 0.8, h2), 1.5);
-        vColour = mix(vec3(1.0, 0.16, 0.36), vec3(0.25, 0.55, 1.0), step(0.65, h3)) * 0.34 * arm * reddening;
+        if (!member || h4 > 0.04 || arm < 0.5 || r < 2.2 || r > 12.0) { gl_Position = HIDE; return; }
+        place(p.xyz + jitter * 0.5, mix(0.4, 1.15, h2), 1.5);
+        vColour = mix(vec3(1.0, 0.16, 0.36), vec3(0.25, 0.55, 1.0), step(0.65, h3)) * 0.4 * arm * reddening;
     } else {                        // sharp stars: many faint ones, a few bright ones
         if (giant) {
             if (gl_InstanceID > 0) { gl_Position = HIDE; return; }
@@ -220,13 +220,16 @@ uniform sampler2D uScene, uBloom; uniform vec2 uRes;
 out vec4 o;
 void main() {
     vec2 uv = gl_FragCoord.xy / uRes;
-    vec3 c = texture(uScene, uv).rgb + texture(uBloom, uv).rgb * 0.42;
+    vec3 c = texture(uScene, uv).rgb + texture(uBloom, uv).rgb * 0.6;
     c *= 1.0 - 0.45 * pow(length(uv - 0.5) * 1.25, 2.5);
     float lum = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-5);
     vec3 kept = c * ((1.0 - exp(-lum * 1.15)) / lum);
     c = mix(kept, 1.0 - exp(-c * 1.15), 0.3);
     c = pow(c, vec3(1.0 / 2.2));
     c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);                      // a little more contrast
+    float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(grey), c, 1.22);                                    // richer colour
+    c *= mix(vec3(0.88, 0.98, 1.14), vec3(1.07, 1.0, 0.9), smoothstep(0.1, 0.7, grey));   // cool shadows, warm lights
     c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     o = vec4(c, 1.0);
 }`;
