@@ -11,7 +11,7 @@ const FACTS = {
     dark: { title: 'Dark matter', real: [
         'In the 1970s Vera Rubin and Kent Ford found that the outer stars of galaxies orbit far too fast for the matter we can see.',
         'Something unseen holds them. It has never been caught directly, and nobody knows what it is made of.'],
-        here: 'The purple dots are dark matter. Set it to zero and watch the outer stars drift away.' },
+        here: 'Tick “Show dark matter” to see it as a violet mist. Set it to zero and watch the outer stars drift away.' },
     lambda: { title: 'Dark energy', real: [
         'In 1998 astronomers found that the expansion of the universe is speeding up. That work won the 2011 Nobel Prize.',
         'It is far too weak to pull a galaxy apart. It acts between clusters of galaxies. Recent DESI survey results hint it may change over time, which is not settled.'],
@@ -31,7 +31,7 @@ const FACTS = {
     galaxy: { title: 'Galaxies', real: [
         'When galaxies collide, their stars almost never hit each other, because the gaps between them are so vast.',
         'The Milky Way and Andromeda may merge in the next 10 billion years. Recent work puts the chance at about half.'],
-        here: 'Each galaxy you add has its own dark matter. There is room for three; a fourth replaces the oldest.' },
+        here: 'Spiral arms and dust lanes are drawn as a slowly turning wave, a standard explanation of arms. The simulation does not form them itself. There is room for three galaxies.' },
     giant: { title: 'Giant star', real: [
         'A star of 10 Suns burns its fuel thousands of times faster than the Sun and lives only about 30 million years.',
         'It ends as a supernova and leaves a neutron star or a black hole. The Sun will live about 10 billion years.'],

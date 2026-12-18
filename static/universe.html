@@ -7,9 +7,23 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/universe.css">
 </head>
-<body>
+<body class="intro">
 <canvas id="space" aria-label="Your universe. Drag to turn, scroll or pinch to zoom, click to place things."></canvas>
 <canvas id="effects" aria-hidden="true"></canvas>
+
+<div id="intro">
+    <canvas id="embers" aria-hidden="true"></canvas>
+    <div class="bar top"></div><div class="bar bottom"></div>
+    <div id="title">
+        <div class="kicker">An astronomy sandbox</div>
+        <h2 id="title-text" aria-label="Free Universe"></h2>
+        <div class="rule"></div>
+        <div class="tag">Bend the laws. Build a universe.</div>
+        <button id="enter">Enter</button>
+    </div>
+    <button id="skip">Skip</button>
+    <div id="flash"></div>
+</div>
 
 <header>
     <h1>Free Universe</h1>
@@ -46,11 +60,12 @@
         <button data-whatif="rip">Space pushed hard</button>
         <button data-whatif="reset" class="reset">Restore our laws</button>
     </div>
-    <label class="check"><input id="show-dark" type="checkbox" checked> Show dark matter</label>
+    <label class="check"><input id="show-dark" type="checkbox"> Show dark matter</label>
     <label class="check"><input id="god" type="checkbox"> See what light cannot show</label>
 </aside>
 
 <aside id="facts" class="glass" aria-live="polite">
+    <button id="close-facts" aria-label="Close facts">×</button>
     <div class="eyebrow">Matter of fact</div>
     <h2 id="fact-title"></h2>
     <p id="fact-live" class="live"></p>
@@ -78,6 +93,7 @@
         <span class="group">
             <button id="play">Pause</button>
             <button id="restart">Restart</button>
+            <button id="photo" aria-pressed="false">Photo view</button>
             <label class="speed">Speed <input id="speed" type="range" min="0.5" max="4" step="0.5" value="1"><output id="speed-out">1×</output></label>
             <select id="scene" aria-label="Start with">
                 <option value="one">One galaxy</option>
@@ -93,6 +109,7 @@
         </span>
     </nav>
 </div>
+<button id="unphoto">Show controls</button>
 <p id="unsupported" hidden>This browser can't run the simulation. Try a recent version of Chrome, Edge, Firefox or Safari on a computer.</p>
 <script src="/static/js/universe/sim.js"></script>
 <script src="/static/js/universe/render.js"></script>

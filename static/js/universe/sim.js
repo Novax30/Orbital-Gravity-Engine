@@ -133,6 +133,7 @@ class Universe {
         this.steps = 0;
         this.galaxies = 0; this.holes = 0; this.giants = [];
         this.anti = null;
+        this.discs = [null, null, null];    // where each galaxy's disc is, for drawing
         this.write(0, pos, new Float32Array(n * 4), new Float32Array(n * 4), new Float32Array(n * 4));
     }
 
@@ -221,6 +222,7 @@ class Universe {
         };
         build(slot * nMassive, nMassive, true);
         build(this.M + slot * nTracer, nTracer, false);
+        this.discs[slot] = { centre: [...centre], e1: turn([1, 0, 0]), e2: turn([0, 0, 1]), size, stars: nMassive };
     }
 
     // A toy young universe: an expanding ball of almost-even matter with small ripples in it
@@ -253,6 +255,30 @@ class Universe {
         };
         build(0, this.M - HOLES, true);
         build(this.M, this.N - this.M - GIANTS, false);
+    }
+
+    // Follow each galaxy's middle, so its arms and core stay with it
+    findCentres() {
+        if (!this.discs.some(Boolean)) return;
+        const rows = this.M / TEX_W, p = this.read(this.pos[0], 0, 0, TEX_W, rows);
+        const each = Math.floor((this.M - HOLES) / 3);
+        this.discs.forEach((disc, slot) => {
+            if (!disc) return;
+            let at = disc.centre, count = 0;
+            for (const reach of [12, 5, 2.5]) {
+                const sum = [0, 0, 0];
+                let n = 0;
+                for (let i = slot * each; i < (slot + 1) * each; i++) {
+                    if (p[i * 4 + 3] <= 0) continue;    // only visible, living stars
+                    if (Math.hypot(p[i * 4] - at[0], p[i * 4 + 1] - at[1], p[i * 4 + 2] - at[2]) > reach * disc.size) continue;
+                    for (let k = 0; k < 3; k++) sum[k] += p[i * 4 + k];
+                    n++;
+                }
+                if (n < 12) break;
+                at = sum.map(v => v / n); count = n;
+            }
+            disc.centre = at; disc.stars = count;
+        });
     }
 
     // Average momentum of the heavy particles nearest a point, so new objects move with their surroundings

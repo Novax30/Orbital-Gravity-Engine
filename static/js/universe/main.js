@@ -6,10 +6,10 @@
     if (!gl || !gl.getExtension('EXT_color_buffer_float')) { $('unsupported').hidden = false; return; }
 
     const touch = matchMedia('(pointer: coarse)').matches;
-    const state = { playing: true, speed: 1, tool: null, god: false, showDark: true, scene: 'one',
+    const state = { playing: true, speed: 1, tool: null, god: false, showDark: false, scene: 'one',
         quality: window.UNIVERSE_QUALITY || (touch ? 'low' : 'medium') };
     const sim = new Universe(gl, state.quality), view = new Renderer(gl);
-    const cam = { yaw: 0.35, pitch: 0.72, dist: 66, tan: Math.tan(0.42), rotation: new Float32Array(9), viewProj: new Float32Array(16), dpr: 1 };
+    const cam = { yaw: 0.35, pitch: 0.78, dist: 46, tan: Math.tan(0.42), rotation: new Float32Array(9), viewProj: new Float32Array(16), dpr: 1 };
     let flashes = [], holes = [], stats = null, frames = 0, budget = 0;
 
     const SCENES = {
@@ -53,7 +53,8 @@
         $('light').value = lightTo(sim.laws.light);
         labels(); fact();
     }
-    for (const key of ['gravity', 'dark']) $(key).oninput = e => { sim.laws[key] = +e.target.value; labels(); fact(key); };
+    const showDark = on => { state.showDark = on; $('show-dark').checked = on; };
+    for (const key of ['gravity', 'dark']) $(key).oninput = e => { sim.laws[key] = +e.target.value; if (key === 'dark') showDark(true); labels(); fact(key); };
     $('lambda').oninput = e => { sim.laws.lambda = LAMBDAS[+e.target.value]; labels(); fact('lambda'); };
     $('light').oninput = e => { sim.laws.light = lightFrom(+e.target.value); labels(); fact('light'); };
     for (const key of ['gravity', 'dark', 'lambda', 'light']) $(key).onfocus = () => fact(key);
@@ -67,6 +68,7 @@
             const [change, topic] = WHATIF[b.dataset.whatif];
             Object.assign(sim.laws, { gravity: 1, dark: 1, lambda: 1, light: C_REAL }, change);
             sync(); fact(topic);
+            if (topic === 'dark') showDark(true);
             setPlaying(true);
         };
     }
@@ -75,6 +77,7 @@
     let topic = 'welcome';
     function fact(next) {
         if (next) topic = next;
+        $('facts').classList.toggle('shown', topic !== 'welcome');
         const f = FACTS[topic];
         $('fact-title').textContent = f.title;
         $('fact-real').replaceChildren(...f.real.map(t => Object.assign(document.createElement('p'), { textContent: t })));
@@ -104,6 +107,75 @@
         $('spread').textContent = stats.alive ? number(Math.round(stats.radius * 3262 / 100) * 100) + ' ly' : '–';
         $('lost').textContent = stats.made ? (100 * stats.destroyed / stats.made).toFixed(1) + '%' : '–';
         live();
+    }
+
+    // ---------- Opening sequence ----------
+    // Darkness and rising embers, a flash, the camera falling toward a galaxy, then the title in gold.
+    const intro = { on: !window.UNIVERSE_NOINTRO, start: performance.now(), lit: false, ready: false, leaving: 0, embers: [] };
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const letters = [...'FREE UNIVERSE'].map((ch, i) => {
+        const s = document.createElement('span');
+        s.textContent = ch === ' ' ? '\u00a0' : ch; s.style.setProperty('--i', i);
+        return s;
+    });
+    $('title-text').replaceChildren(...letters);
+    const emberPen = $('embers').getContext('2d');
+    function leave() {
+        if (!intro.on || intro.leaving) return;
+        intro.leaving = performance.now();
+        $('intro').classList.add('lit', 'done');
+        document.body.classList.remove('intro');
+        setTimeout(() => { $('intro').hidden = true; }, 1600);
+    }
+    $('enter').onclick = leave; $('skip').onclick = leave;
+    document.body.classList.toggle('intro', intro.on);
+    if (!intro.on) $('intro').hidden = true;
+    const clock = () => performance.now() - intro.start;
+    function embers(w, h) {
+        emberPen.clearRect(0, 0, w, h);
+        const t = clock(), warmth = Math.min(1, t / 3000);
+        while (intro.embers.length < 110 * warmth) intro.embers.push({ x: Math.random() * w, y: h + 10, v: 20 + Math.random() * 60, s: 0.6 + Math.random() * 2.2, ph: Math.random() * 6.3, life: 0 });
+        intro.embers = intro.embers.filter(e => e.y > -20);
+        emberPen.globalCompositeOperation = 'lighter';
+        for (const e of intro.embers) {
+            e.y -= e.v / 60; e.x += Math.sin(t / 700 + e.ph) * 0.45; e.life++;
+            const flick = 0.55 + 0.45 * Math.sin(t / 90 + e.ph * 5), a = Math.min(1, e.life / 40) * flick * Math.min(1, e.y / (h * 0.3));
+            const g = emberPen.createRadialGradient(e.x, e.y, 0, e.x, e.y, e.s * 5);
+            g.addColorStop(0, `rgba(255,236,190,${a})`); g.addColorStop(0.3, `rgba(255,140,40,${a * 0.6})`); g.addColorStop(1, 'rgba(255,60,0,0)');
+            emberPen.fillStyle = g; emberPen.beginPath(); emberPen.arc(e.x, e.y, e.s * 5, 0, 6.2831853); emberPen.fill();
+        }
+    }
+    function introFrame() {
+        if (!intro.on || !$('intro') || $('intro').hidden) return;
+        const t = clock(), box = $('embers');
+        if (box.width !== box.clientWidth || box.height !== box.clientHeight) { box.width = box.clientWidth; box.height = box.clientHeight; }
+        if (intro.leaving) emberPen.clearRect(0, 0, box.width, box.height); else embers(box.width, box.height);
+        const at = calm ? 0 : 2300;
+        if (!intro.lit && t > at) {
+            intro.lit = true;
+            $('flash').classList.add('go'); $('intro').classList.add('lit');
+            setTimeout(() => $('title-text').classList.add('show'), calm ? 0 : 500);
+            setTimeout(() => $('title').classList.add('show'), calm ? 0 : 1500);
+            setTimeout(() => { $('title').classList.add('ready'); intro.ready = true; }, calm ? 0 : 4800);
+        }
+    }
+    // Camera: far away and slowly falling in; once the person enters, it settles to its working distance
+    function introCamera() {
+        if (!intro.on) return false;
+        const t = clock(), home = window.UNIVERSE_HOME || cam.dist;
+        if (!intro.home) intro.home = home;
+        if (intro.leaving) {
+            const k = Math.min(1, (performance.now() - intro.leaving) / 2600), e = 1 - Math.pow(1 - k, 3);
+            cam.dist = intro.settle + (intro.home - intro.settle) * e;
+            if (k >= 1) intro.on = false;
+            return true;
+        }
+        const e = calm ? 1 : Math.min(1, t / 9000), ease = 1 - Math.pow(1 - e, 3);
+        cam.dist = 330 + (intro.home * 1.7 - 330) * ease;
+        cam.yaw = 0.35 - 0.9 * (1 - ease);
+        cam.pitch = 0.78 - 0.35 * (1 - ease);
+        intro.settle = cam.dist;
+        return true;
     }
 
     // ---------- Camera ----------
@@ -174,11 +246,13 @@
     }
 
     const fingers = new Map();
-    let moved = 0;
+    let moved = 0, touched = 0;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
     const zoom = factor => cam.dist = Math.min(260, Math.max(12, cam.dist * factor));
     canvas.addEventListener('pointerdown', e => {
         canvas.setPointerCapture(e.pointerId);
+        touched = performance.now();
         fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         moved = fingers.size > 1 ? 100 : 0;
     });
@@ -196,7 +270,7 @@
         if (fingers.delete(e.pointerId) && moved < 6 && state.tool) place(e.clientX, e.clientY);
     });
     canvas.addEventListener('pointercancel', e => fingers.delete(e.pointerId));
-    canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(Math.sign(e.deltaY) * 0.09)); }, { passive: false });
+    canvas.addEventListener('wheel', e => { e.preventDefault(); touched = performance.now(); zoom(Math.exp(Math.sign(e.deltaY) * 0.09)); }, { passive: false });
 
     // ---------- Bottom bar ----------
     function setPlaying(on) { state.playing = on; $('play').textContent = on ? 'Pause' : 'Play'; }
@@ -204,7 +278,7 @@
     $('restart').onclick = () => { load(); setPlaying(true); };
     $('scene').onchange = e => {
         state.scene = e.target.value;
-        cam.dist = state.scene === 'two' ? 90 : 66;
+        cam.dist = state.scene === 'two' ? 84 : state.scene === 'young' ? 70 : state.scene === 'empty' ? 66 : 46;
         load(); setPlaying(true);
         fact(state.scene === 'young' ? 'young' : state.scene === 'two' ? 'galaxy' : 'welcome');
     };
@@ -215,6 +289,12 @@
     const god = on => { state.god = on; $('god').checked = on; labels(); };
     $('god').onchange = e => god(e.target.checked);
     $('look').onclick = () => god(true);
+    $('close-facts').onclick = () => $('facts').classList.remove('shown', 'open');
+    // Photo view: nothing on screen but the universe
+    const photo = on => { document.body.classList.toggle('photo', on); $('photo').setAttribute('aria-pressed', on); };
+    $('photo').onclick = () => photo(true);
+    $('unphoto').onclick = () => photo(false);
+    addEventListener('keydown', e => { if (e.key === 'Escape') photo(false); });
     for (const id of ['laws', 'facts']) {
         $('open-' + id).onclick = () => {
             const open = !$(id).classList.contains('open');
@@ -234,15 +314,32 @@
         stops.forEach(([at, colour]) => g.addColorStop(at, colour));
         pen.fillStyle = g; pen.beginPath(); pen.arc(x, y, r, 0, 6.2831853); pen.fill();
     };
+    // A shadow, a bright ring of bent light, and a tilted disc of hot gas passing behind and in front
+    function blackHole(x, y, r) {
+        const disc = (from, to) => {
+            pen.save();
+            pen.translate(x, y); pen.rotate(-0.22); pen.scale(1, 0.24);
+            const g = pen.createRadialGradient(0, 0, r * 1.05, 0, 0, r * 3.4);
+            [[0, 'rgba(255,250,235,0.95)'], [0.18, 'rgba(255,196,110,0.85)'], [0.55, 'rgba(230,100,40,0.35)'], [1, 'rgba(150,40,20,0)']]
+                .forEach(([at, colour]) => g.addColorStop(at, colour));
+            pen.fillStyle = g;
+            pen.beginPath(); pen.arc(0, 0, r * 3.4, from, to); pen.arc(0, 0, r * 1.05, to, from, true); pen.fill();
+            pen.restore();
+        };
+        glow(x, y, r * 4, [[0, 'rgba(255,150,70,0.35)'], [1, 'rgba(255,90,30,0)']]);
+        disc(Math.PI, 2 * Math.PI);
+        glow(x, y, r * 1.7, [[0.55, 'rgba(255,200,130,0)'], [0.64, 'rgba(255,214,150,0.95)'], [1, 'rgba(255,120,50,0)']]);
+        pen.fillStyle = '#000'; pen.beginPath(); pen.arc(x, y, r, 0, 6.2831853); pen.fill();
+        pen.strokeStyle = 'rgba(255,240,210,0.95)'; pen.lineWidth = 1.2 * cam.dpr; pen.stroke();
+        disc(0, Math.PI);
+    }
     function effects() {
         pen.clearRect(0, 0, top2d.width, top2d.height);
         for (const h of holes) {
             const s = project(h.pos);
             if (!s) continue;
             const r = Math.max(9 * cam.dpr, h.horizon * s.scale * 1.4);
-            glow(s.x, s.y, r * 3.0, [[0.34, 'rgba(255,190,110,0)'], [0.4, 'rgba(255,190,110,0.85)'], [0.55, 'rgba(255,120,50,0.28)'], [1, 'rgba(255,90,30,0)']]);
-            pen.fillStyle = '#000'; pen.beginPath(); pen.arc(s.x, s.y, r, 0, 6.2831853); pen.fill();
-            pen.strokeStyle = 'rgba(255,226,180,0.9)'; pen.lineWidth = cam.dpr; pen.stroke();
+            blackHole(s.x, s.y, r);
         }
         if (sim.anti) {
             const s = project(sim.anti.pos);
@@ -279,9 +376,15 @@
             while (budget >= 1) { sim.step(); budget -= 1; }
             supernovae();
         }
+        introFrame();
+        const flying = introCamera();
+        // drift slowly round the scene while nobody is touching it
+        if (!flying && !still && !fingers.size && !state.tool && performance.now() - touched > 5000) cam.yaw += 0.0006;
         updateCamera();
         frames++;
         if (frames % 2 === 1) holes = sim.holePositions();
+        if (frames % 4 === 1) sim.findCentres();
+        state.copies = state.quality === 'low' ? 4 : state.quality === 'medium' ? 6 : 7;
         view.draw(sim, cam, state);
         effects();
         readout();
@@ -291,5 +394,6 @@
     window.universe = { sim, cam, state, load, frame: loop, place, project, stats: () => sim.survey() };
     load();
     sync();
+    sim.findCentres();
     loop();
 })();
