@@ -281,6 +281,7 @@
         const { x, y, z } = axes();
         cam.rotation.set([...x, ...y, ...z]);
         const aspect = canvas.width / canvas.height, dist = distance();
+        cam.eyeDist = dist;
         const f = 1 / cam.tan, near = 0.5, far = 2000, A = (far + near) / (near - far), B = 2 * far * near / (near - far);
         const m = cam.viewProj;
         for (let c = 0; c < 3; c++) {

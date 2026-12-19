@@ -278,6 +278,20 @@ class Universe {
                 at = sum.map(v => v / n); count = n;
             }
             disc.centre = at; disc.stars = count;
+            // how flat and whole the galaxy still is: the smooth glow fades as it is torn apart
+            const n = [disc.e1[1] * disc.e2[2] - disc.e1[2] * disc.e2[1], disc.e1[2] * disc.e2[0] - disc.e1[0] * disc.e2[2], disc.e1[0] * disc.e2[1] - disc.e1[1] * disc.e2[0]];
+            let sumH = 0, sumR = 0, kept = 0;
+            for (let i = slot * each; i < (slot + 1) * each; i++) {
+                if (p[i * 4 + 3] <= 0) continue;
+                const d = [p[i * 4] - at[0], p[i * 4 + 1] - at[1], p[i * 4 + 2] - at[2]];
+                const x = d[0] * disc.e1[0] + d[1] * disc.e1[1] + d[2] * disc.e1[2], y = d[0] * disc.e2[0] + d[1] * disc.e2[1] + d[2] * disc.e2[2];
+                const r = Math.hypot(x, y);
+                if (r > 9 * disc.size) continue;
+                sumH += Math.abs(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]); sumR += r; kept++;
+            }
+            if (!disc.kept0) disc.kept0 = Math.max(kept, 1);
+            const flat = Math.max(0, Math.min(1, 1 - (sumH / Math.max(sumR, 1e-6) - 0.07) / 0.2));
+            disc.order = flat * Math.min(1, 1.25 * kept / disc.kept0);
         });
     }
 

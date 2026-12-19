@@ -57,8 +57,8 @@ uniform float uScale, uDark, uDim, uC, uGod, uTime, uDpr, uMaxSize;
 uniform int uLayer, uMassive, uEach, uEachTracer;
 uniform vec4 uCentre[3];
 uniform vec3 uE1[3], uE2[3];
-uniform float uSize[3], uCore[3];
-out vec3 vColour;
+uniform float uSize[3], uCore[3], uOrder[3];
+out vec3 vColour; out float vGlint;
 
 float hash(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
 const vec4 HIDE = vec4(2, 2, 2, 1);
@@ -74,7 +74,7 @@ void place(vec3 at, float world, float least) {
 }
 
 void main() {
-    vColour = vec3(0.0); gl_PointSize = 1.0;
+    vColour = vec3(0.0); gl_PointSize = 1.0; vGlint = 0.0;
     if (uLayer == 5) {
         int g = gl_VertexID / 2;
         if (uCentre[g].w < 0.5) { gl_Position = HIDE; return; }
@@ -148,13 +148,13 @@ void main() {
         if (giant) { gl_Position = HIDE; return; }
         place(p.xyz + jitter * 0.5, member ? mix(1.1, 2.3, h4) * (1.0 + 0.5 * smoothstep(9.0, 15.0, r)) : 1.5, 1.0);
         float fade = mix(1.0, 0.18, smoothstep(6.0, 15.0, r));
-        float power = member ? (0.0042 + 0.042 * arm * young) * clump * fade * (r < 2.0 ? 1.1 : 1.0) : 0.0055;
+        float power = member ? (0.0042 + 0.042 * arm * young) * clump * fade * (r < 2.0 ? 1.1 : 1.0) * mix(1.0, 0.35, uOrder[slot]) : 0.0055;
         if (!member) tone = mix(vec3(0.30, 0.45, 1.0), vec3(0.95, 0.45, 0.85), h3 * h3);
         vColour = tone * power * uDim * reddening;
     } else if (uLayer == 1) {       // dust: absorbs blue light most, so the lanes look brown
         if (!member || id % 2 != 0 || lane < 0.08) { gl_Position = HIDE; return; }
         place(p.xyz + jitter * 0.6, mix(0.45, 1.25, h4), 1.0);
-        vColour = vec3(0.55, 0.72, 0.9) * min(1.0, lane * (0.5 + h2)) * reddening.r;
+        vColour = vec3(0.55, 0.72, 0.9) * min(1.0, lane * (0.5 + h2)) * reddening.r * mix(1.0, 0.35, uOrder[slot]);
     } else if (uLayer == 4) {       // clouds where stars are being born, along the arms
         if (!member || h4 > 0.04 || arm < 0.5 || r < 2.2 || r > 12.0) { gl_Position = HIDE; return; }
         place(p.xyz + jitter * 0.5, mix(0.4, 1.15, h2), 1.5);
@@ -170,9 +170,11 @@ void main() {
         gl_Position = uViewProj * vec4(at, 1.0);
         float bright = pow(h4, 14.0);
         gl_PointSize = (1.2 + bright * 3.4) * uDpr;
+        if (bright > 0.93 && member && gl_InstanceID == 0) { gl_PointSize = 26.0 * uDpr; vGlint = bright; }
         vec3 colour = h2 < 0.5 ? mix(warm, vec3(1.0, 0.93, 0.85), h3) : mix(vec3(0.95, 0.96, 1.0), blue, h3);
         if (member) colour = mix(mix(warm, vec3(1.0, 0.9, 0.75), h3), colour, young);
         float power = member ? 0.10 + bright * 1.5 : 0.035 + bright * 1.1;
+        if (vGlint > 0.0) power = 0.35 + 0.5 * vGlint;
         if (member) power *= mix(1.0, (0.3 + 2.0 * arm) * (0.4 + 0.6 * clump), young) * (1.0 - 0.65 * min(1.0, lane)) * mix(1.0, 0.45, smoothstep(9.0, 16.0, r));
         vColour = colour * power * uDim * reddening;
     }
@@ -180,7 +182,7 @@ void main() {
 
 const SOFT_FS = `#version 300 es
 precision highp float;
-in vec3 vColour; out vec4 o;
+in vec3 vColour; in float vGlint; out vec4 o;
 void main() {
     vec2 d = gl_PointCoord * 2.0 - 1.0; float r = dot(d, d);
     if (r > 1.0) discard;
@@ -188,11 +190,71 @@ void main() {
 }`;
 const SHARP_FS = `#version 300 es
 precision highp float;
-in vec3 vColour; out vec4 o;
+in vec3 vColour; in float vGlint; out vec4 o;
 void main() {
     vec2 d = gl_PointCoord * 2.0 - 1.0; float r = dot(d, d);
+    if (vGlint > 0.0) {      // a bright star: a hot centre and the four spikes a telescope makes
+        float core = exp(-r * 60.0);
+        float spikes = exp(-abs(d.x) * 38.0) * exp(-abs(d.y) * 2.6) + exp(-abs(d.y) * 38.0) * exp(-abs(d.x) * 2.6);
+        o = vec4(vColour * (core * 1.4 + spikes * 0.45) * (1.0 - min(1.0, r)), 1.0);
+        return;
+    }
     if (r > 1.0) discard;
     o = vec4(vColour * (exp(-r * 4.0) - exp(-4.0)), 1.0);
+}`;
+
+
+// A smooth, continuous model of a spiral galaxy seen on a flat disc: this is what gives it the soft glow of a photograph.
+// It is drawn where the simulated stars say the galaxy is, and fades out when the galaxy is torn apart.
+const DISC_FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes; uniform mat3 uRot; uniform float uTan, uDist, uTime, uLit;
+uniform int uMode;
+uniform vec4 uCentre[3]; uniform vec3 uE1[3], uE2[3];
+uniform float uSize[3], uCore[3], uOrder[3];
+out vec4 o;
+float h2(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float n2(vec2 x) {
+    vec2 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+}
+float fb(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * n2(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+void main() {
+    vec2 uv = (gl_FragCoord.xy * 2.0 - uRes) / uRes.y;
+    vec3 dir = normalize(uRot * vec3(uv * uTan, -1.0)), eye = uRot[2] * uDist;
+    vec3 glow = vec3(0.0), dust = vec3(0.0);
+    for (int g = 0; g < 3; g++) {
+        float live = uCentre[g].w * uOrder[g] * uCore[g] * uLit;
+        if (live < 0.01) continue;
+        vec3 c = uCentre[g].xyz, e1 = uE1[g], e2 = uE2[g], n = cross(e1, e2);
+        float denom = dot(dir, n);
+        if (abs(denom) < 1e-4) continue;
+        float t = dot(c - eye, n) / denom;
+        if (t <= 0.0) continue;
+        vec3 p = eye + dir * t - c;
+        vec2 q = vec2(dot(p, e1), dot(p, e2)) / uSize[g];
+        float r = length(q);
+        if (r > 16.0) continue;
+        float rag = 0.55 * sin(q.x * 1.3 + 2.0 * float(g)) * sin(q.y * 1.1) + 0.3 * sin(q.x * 2.9 - q.y * 2.3);
+        float turn = uTime * 0.035, th = atan(q.y, q.x) + 2.7 * log(max(r, 0.4)) - turn;
+        float spiral = pow(0.5 + 0.5 * cos(2.0 * th + rag), 3.0);
+        float ct = cos(turn), st = sin(turn);
+        vec2 w = mat2(ct, -st, st, ct) * q;
+        float knots = fb(w * 1.1 + 11.0 * float(g));
+        float armw = smoothstep(0.8, 3.0, r), young = smoothstep(1.2, 5.0, r);
+        float edge = smoothstep(15.0, 9.0, r), view = 1.0 / max(abs(denom), 0.3);
+        float dens = exp(-r / 4.6) * mix(1.0, 0.2 + 1.6 * spiral, armw) * (0.5 + 0.95 * knots) * edge;
+        vec3 col = mix(vec3(1.0, 0.72, 0.45), vec3(0.32, 0.52, 1.0), young * (0.3 + 0.7 * spiral));
+        vec3 add = col * dens * 0.5;
+        add += vec3(1.0, 0.78, 0.5) * exp(-r * r / 1.1) * 0.5;                       // the bulge
+        float hii = pow(fb(w * 3.4 + 7.0 + float(g)), 5.0) * spiral * smoothstep(2.5, 4.0, r) * smoothstep(13.0, 9.0, r);
+        add += mix(vec3(1.0, 0.14, 0.34), vec3(0.3, 0.6, 1.0), step(0.72, knots)) * hii * 0.8;   // star-forming clouds
+        float lane = pow(0.5 + 0.5 * cos(2.0 * th + rag + 1.35), 3.5) * smoothstep(1.0, 2.6, r) * smoothstep(13.0, 8.0, r);
+        lane *= 0.25 + 0.75 * smoothstep(0.3, 0.75, fb(w * 1.8 + 3.0));
+        glow += add * live * min(view, 3.0);
+        dust += vec3(0.5, 0.68, 0.9) * lane * 0.85 * live;
+    }
+    o = vec4(uMode == 0 ? glow : min(dust, vec3(0.92)), 1.0);
 }`;
 
 const COPY_FS = `#version 300 es
@@ -242,6 +304,7 @@ class Renderer {
         this.soft = compile(gl, BODY_VS, SOFT_FS);
         this.sharp = compile(gl, BODY_VS, SHARP_FS);
         this.copy = compile(gl, QUAD_VS, COPY_FS);
+        this.disc = compile(gl, QUAD_VS, DISC_FS);
         this.blur = compile(gl, QUAD_VS, BLUR_FS);
         this.final = compile(gl, QUAD_VS, FINAL_FS);
         this.maxSize = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
@@ -299,19 +362,36 @@ class Renderer {
         set('uE2[0]', 'uniform3fv', o.e2);
         set('uSize[0]', 'uniform1fv', o.size);
         set('uCore[0]', 'uniform1fv', o.core);
+        set('uOrder[0]', 'uniform1fv', o.order);
         if (id === 5) gl.drawArrays(gl.POINTS, 0, 6);
         else if (id === 3) gl.drawArraysInstanced(gl.POINTS, 0, sim.N, o.copies);
         else gl.drawArrays(gl.POINTS, 0, sim.N);
     }
 
+    // The smooth glow of each galaxy, as a full-screen pass
+    smooth(mode, sim, cam, o, lit) {
+        const gl = this.gl, u = this.disc.u;
+        gl.bindVertexArray(this.empty);
+        gl.useProgram(this.disc.program);
+        gl.uniform2f(u.uRes, this.haze.w, this.haze.h);
+        gl.uniformMatrix3fv(u.uRot, false, cam.rotation);
+        gl.uniform1f(u.uTan, cam.tan); gl.uniform1f(u.uDist, cam.eyeDist);
+        gl.uniform1f(u.uTime, sim.steps); gl.uniform1f(u.uLit, lit); gl.uniform1i(u.uMode, mode);
+        gl.uniform4fv(u['uCentre[0]'], o.centre);
+        gl.uniform3fv(u['uE1[0]'], o.e1); gl.uniform3fv(u['uE2[0]'], o.e2);
+        gl.uniform1fv(u['uSize[0]'], o.size); gl.uniform1fv(u['uCore[0]'], o.core); gl.uniform1fv(u['uOrder[0]'], o.order);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
     galaxyUniforms(sim, god) {
-        const o = { god, centre: new Float32Array(12), e1: new Float32Array(9), e2: new Float32Array(9), size: new Float32Array(3), core: new Float32Array(3) };
+        const o = { god, centre: new Float32Array(12), e1: new Float32Array(9), e2: new Float32Array(9), size: new Float32Array(3), core: new Float32Array(3), order: new Float32Array(3) };
         const each = Math.floor((sim.M - HOLES) / 3) / 2;
         sim.discs.forEach((d, i) => {
             if (!d) return;
             o.centre.set([...d.centre, d.stars > 25 ? 1 : 0], i * 4);
             o.e1.set(d.e1, i * 3); o.e2.set(d.e2, i * 3);
             o.size[i] = d.size;
+            o.order[i] = d.order === undefined ? 1 : d.order;
             // the core glows as brightly as there are stars gathered in it
             let core = Math.min(1, d.stars / (each * 0.12));
             if (!god) {
@@ -337,9 +417,11 @@ class Renderer {
         gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE);
+        this.smooth(0, sim, cam, o, lit);
         this.layer(this.soft, 0, sim, cam, o, this.haze.h);
         this.layer(this.soft, 5, sim, cam, o, this.haze.h);
         gl.blendFunc(gl.ZERO, gl.ONE_MINUS_SRC_COLOR);
+        this.smooth(1, sim, cam, o, lit);
         this.layer(this.soft, 1, sim, cam, o, this.haze.h);
         gl.blendFunc(gl.ONE, gl.ONE);
         this.layer(this.soft, 4, sim, cam, o, this.haze.h);
