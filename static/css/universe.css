@@ -46,7 +46,7 @@ nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; pa
 #frozen { position: fixed; top: 42%; left: 336px; right: 336px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 #frozen strong { font: 600 24px 'Space Grotesk', system-ui, sans-serif; }
 #frozen span { color: var(--dim); }
-#unsupported { position: fixed; inset: 40% 24px auto; text-align: center; }
+#unsupported { z-index: 30; position: fixed; inset: 40% 24px auto; text-align: center; }
 [hidden] { display: none !important; }
 /* Opening sequence */
 body.intro header, body.intro aside, body.intro .dock, body.intro .tabs { opacity: 0; pointer-events: none; }

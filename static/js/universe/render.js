@@ -245,14 +245,17 @@ void main() {
         float edge = smoothstep(15.0, 9.0, r), view = 1.0 / max(abs(denom), 0.3);
         float dens = exp(-r / 4.6) * mix(1.0, 0.2 + 1.6 * spiral, armw) * (0.5 + 0.95 * knots) * edge;
         vec3 col = mix(vec3(1.0, 0.72, 0.45), vec3(0.32, 0.52, 1.0), young * (0.3 + 0.7 * spiral));
-        vec3 add = col * dens * 0.5;
-        add += vec3(1.0, 0.78, 0.5) * exp(-r * r / 1.1) * 0.5;                       // the bulge
+        vec3 add = col * dens * 0.42;
+        add += vec3(1.0, 0.78, 0.5) * exp(-r * r / 0.9) * 0.3;                       // the bulge
+        if (uMode == 0) {
         float hii = pow(fb(w * 3.4 + 7.0 + float(g)), 5.0) * spiral * smoothstep(2.5, 4.0, r) * smoothstep(13.0, 9.0, r);
         add += mix(vec3(1.0, 0.14, 0.34), vec3(0.3, 0.6, 1.0), step(0.72, knots)) * hii * 0.8;   // star-forming clouds
+        glow += add * live * min(view, 3.0);
+        } else {
         float lane = pow(0.5 + 0.5 * cos(2.0 * th + rag + 1.35), 3.5) * smoothstep(1.0, 2.6, r) * smoothstep(13.0, 8.0, r);
         lane *= 0.25 + 0.75 * smoothstep(0.3, 0.75, fb(w * 1.8 + 3.0));
-        glow += add * live * min(view, 3.0);
         dust += vec3(0.5, 0.68, 0.9) * lane * 0.85 * live;
+        }
     }
     o = vec4(uMode == 0 ? glow : min(dust, vec3(0.92)), 1.0);
 }`;
@@ -278,21 +281,29 @@ void main() {
 
 const FINAL_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uScene, uBloom; uniform vec2 uRes;
+uniform sampler2D uScene, uBloom, uWide; uniform vec2 uRes; uniform float uTime;
 out vec4 o;
 void main() {
-    vec2 uv = gl_FragCoord.xy / uRes;
-    vec3 c = texture(uScene, uv).rgb + texture(uBloom, uv).rgb * 0.6;
-    c *= 1.0 - 0.45 * pow(length(uv - 0.5) * 1.25, 2.5);
+    vec2 uv = gl_FragCoord.xy / uRes, off = uv - 0.5;
+    float edge = dot(off, off);
+    // lens fringing toward the corners
+    vec2 shift = off * (0.0035 * edge * 4.0);
+    vec3 c = vec3(texture(uScene, uv + shift).r, texture(uScene, uv).g, texture(uScene, uv - shift).b);
+    c += texture(uBloom, uv).rgb * 0.3;
+    // horizontal anamorphic streaks, like a cinema lens pulls out of bright lights
+    vec3 streak = vec3(0.0);
+    for (int i = -7; i <= 7; i++) streak += texture(uWide, uv + vec2(float(i) * 0.014, 0.0)).rgb * exp(-float(i * i) * 0.045);
+    c += streak * vec3(0.35, 0.55, 1.0) * 0.045;
+    c *= 1.0 - 0.75 * pow(length(off) * 1.2, 2.4);                  // heavy vignette
     float lum = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-5);
-    vec3 kept = c * ((1.0 - exp(-lum * 1.15)) / lum);
-    c = mix(kept, 1.0 - exp(-c * 1.15), 0.3);
+    vec3 kept = c * ((1.0 - exp(-lum * 0.8)) / lum);
+    c = mix(kept, 1.0 - exp(-c * 0.8), 0.3);
     c = pow(c, vec3(1.0 / 2.2));
-    c = mix(c, c * c * (3.0 - 2.0 * c), 0.25);                      // a little more contrast
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.55);                       // film contrast
     float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(grey), c, 1.22);                                    // richer colour
-    c *= mix(vec3(0.88, 0.98, 1.14), vec3(1.07, 1.0, 0.9), smoothstep(0.1, 0.7, grey));   // cool shadows, warm lights
-    c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    c = mix(vec3(grey), c, 1.25);
+    c *= mix(vec3(0.9, 0.98, 1.08), vec3(1.1, 1.0, 0.86), smoothstep(0.08, 0.65, grey));   // teal shadows, orange lights
+    c += (fract(sin(dot(gl_FragCoord.xy + uTime, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 120.0;   // film grain
     o = vec4(c, 1.0);
 }`;
 
@@ -476,10 +487,11 @@ class Renderer {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, w, h);
         gl.useProgram(this.final.program);
-        this.bind(1, this.mips[0].tex); this.bind(0, this.hdr.tex);
-        gl.uniform1i(this.final.u.uScene, 0); gl.uniform1i(this.final.u.uBloom, 1);
+        this.bind(2, this.mips[2].tex); this.bind(1, this.mips[0].tex); this.bind(0, this.hdr.tex);
+        gl.uniform1i(this.final.u.uScene, 0); gl.uniform1i(this.final.u.uBloom, 1); gl.uniform1i(this.final.u.uWide, 2);
+        gl.uniform1f(this.final.u.uTime, (sim.steps % 97) * 1.0);
         gl.uniform2f(this.final.u.uRes, w, h);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        this.bind(1, null);
+        this.bind(2, null); this.bind(1, null);
     }
 }

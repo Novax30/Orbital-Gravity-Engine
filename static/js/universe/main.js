@@ -8,9 +8,15 @@
     const touch = matchMedia('(pointer: coarse)').matches;
     const state = { playing: true, speed: 1, tool: null, god: false, showDark: false, scene: 'one',
         quality: window.UNIVERSE_QUALITY || (touch ? 'low' : 'medium') };
-    const sim = new Universe(gl, state.quality), view = new Renderer(gl);
+    let sim, view;
+    const fail = e => {
+        $('unsupported').textContent = 'The graphics could not start on this computer: ' + String(e && e.message || e).slice(0, 400);
+        $('unsupported').hidden = false; $('intro').hidden = true; document.body.classList.remove('intro');
+    };
+    try { sim = new Universe(gl, state.quality); view = new Renderer(gl); } catch (e) { fail(e); return; }
     const cam = { yaw: 0.35, pitch: 0.78, dist: 46, tan: Math.tan(0.42), rotation: new Float32Array(9), viewProj: new Float32Array(16), dpr: 1 };
-    let flashes = [], holes = [], stats = null, frames = 0, budget = 0;
+    let flashes = [], holes = [], stats = null, frames = 0, budget = 0, lastFrame = performance.now(), slow = 16, lastDrop = 0;
+    state.thin = 1;
 
     const SCENES = {
         one: () => sim.addGalaxy([0, 0, 0], [0, 0, 0], { tilt: 0.1 }),
@@ -103,7 +109,9 @@
     function readout() {
         $('clock').textContent = number(sim.steps * DT * UNIT_MYR) + ' million years';
         if (frames % 30 !== 1) return;
-        stats = sim.survey();
+        sim.askSurvey();
+        stats = sim.last;
+        if (!stats) return;
         $('alive').textContent = stats.made ? number(stats.alive) : '0';
         $('spread').textContent = stats.alive ? number(Math.round(stats.radius * 3262 / 100) * 100) + ' ly' : '–';
         $('lost').textContent = stats.made ? (100 * stats.destroyed / stats.made).toFixed(1) + '%' : '–';
@@ -457,11 +465,28 @@
     // The graphics chip can drop the simulation (for example after sleep); start again cleanly
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); $('unsupported').textContent = 'The graphics chip stopped. Reload the page to start a new universe.'; $('unsupported').hidden = false; });
 
+    // Keep it smooth: if frames take too long, use fewer particles, and if that is not enough, take fewer steps
+    function adapt() {
+        const now = performance.now(), dt = now - lastFrame;
+        lastFrame = now;
+        if (dt > 400 || document.hidden) return;
+        slow = slow * 0.94 + dt * 0.06;
+        if (frames < 90 || now - lastDrop < 5000 || slow < 45) { if (slow < 30) state.thin = Math.min(1, state.thin + 0.01); return; }
+        lastDrop = now;
+        const order = ['high', 'medium', 'low'], at = order.indexOf(state.quality);
+        if (at < 2) {
+            state.quality = order[at + 1]; $('quality').value = state.quality;
+            sim.setQuality(state.quality); load();
+            $('hint').textContent = 'Switched to ' + state.quality + ' detail to keep it smooth';
+        } else state.thin = Math.max(0.35, state.thin * 0.8);
+        slow = 20;
+    }
+
     function loop() {
         if (gl.isContextLost()) return;
         resize();
         if (state.playing) {
-            budget += state.speed;
+            budget += state.speed * state.thin;
             while (budget >= 1) { sim.step(); budget -= 1; }
             supernovae();
         }
@@ -474,7 +499,9 @@
         if (frames % 2 === 1) holes = sim.holePositions();
         if (frames % 4 === 1) sim.findCentres();
         state.copies = state.quality === 'low' ? 4 : state.quality === 'medium' ? 6 : 7;
-        view.draw(sim, cam, state);
+        sim.pump();
+        try { view.draw(sim, cam, state); } catch (e) { fail(e); return; }
+        adapt();
         effects();
         readout();
         if (!window.UNIVERSE_MANUAL) requestAnimationFrame(loop);

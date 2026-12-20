@@ -133,6 +133,8 @@ class Universe {
         this.steps = 0;
         this.galaxies = 0; this.holes = 0; this.giants = [];
         this.anti = null;
+        this.gen = (this.gen || 0) + 1; this.busyCentres = this.busyHoles = this.busySurvey = false; this.waiting = [];
+        this.holeCache = []; this.last = null;
         this.discs = [null, null, null];    // where each galaxy's disc is, for drawing
         this.write(0, pos, new Float32Array(n * 4), new Float32Array(n * 4), new Float32Array(n * 4));
     }
@@ -258,9 +260,44 @@ class Universe {
     }
 
     // Follow each galaxy's middle, so its arms and core stay with it
+    // Reading numbers back from the graphics chip makes the picture wait, so these reads are sent off
+    // and collected a few frames later, using a buffer and a fence.
+    asyncRead(target, x, y, w, h, done) {
+        const gl = this.gl, buf = gl.createBuffer(), bytes = w * h * 16, gen = this.gen;
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buf);
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+        gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, 0);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        (this.waiting = this.waiting || []).push({ buf, sync, bytes, done, gen });
+    }
+    pump() {
+        const gl = this.gl;
+        this.waiting = (this.waiting || []).filter(job => {
+            const state = gl.clientWaitSync(job.sync, 0, 0);
+            if (state === gl.TIMEOUT_EXPIRED) return true;
+            gl.deleteSync(job.sync);
+            if (state !== gl.WAIT_FAILED) {
+                const out = new Float32Array(job.bytes / 4);
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, job.buf);
+                gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, out);
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+                if (job.gen === this.gen) job.done(out);
+            }
+            gl.deleteBuffer(job.buf);
+            return false;
+        });
+    }
+
     findCentres() {
-        if (!this.discs.some(Boolean)) return;
-        const rows = this.M / TEX_W, p = this.read(this.pos[0], 0, 0, TEX_W, rows);
+        if (this.busyCentres || !this.discs.some(Boolean)) return;
+        this.busyCentres = true;
+        this.asyncRead(this.pos[0], 0, 0, TEX_W, this.M / TEX_W, p => { this.busyCentres = false; this.computeCentres(p); });
+    }
+    computeCentres(p) {
+        const rows = this.M / TEX_W;
         const each = Math.floor((this.M - HOLES) / 3);
         this.discs.forEach((disc, slot) => {
             if (!disc) return;
@@ -394,9 +431,15 @@ class Universe {
     }
 
     holePositions() {
+        if (!this.holes) return [];
+        if (!this.busyHoles) {
+            this.busyHoles = true;
+            this.asyncRead(this.pos[0], this.holeStart % TEX_W, (this.holeStart / TEX_W) | 0, HOLES, 1, p => { this.busyHoles = false; this.holeCache = this.readHoles(p); });
+        }
+        return this.holeCache;
+    }
+    readHoles(p) {
         const out = [];
-        if (!this.holes) return out;
-        const p = this.read(this.pos[0], this.holeStart % TEX_W, (this.holeStart / TEX_W) | 0, HOLES, 1);
         for (let k = 0; k < HOLES; k++) {
             if (p[k * 4 + 3] <= 0) continue;
             const c = this.c;
@@ -407,8 +450,16 @@ class Universe {
     }
 
     // What is happening to the stars
-    survey() {
-        const p = this.read(this.pos[0], 0, 0, TEX_W, this.H), v = this.read(this.vel[0], 0, 0, TEX_W, this.M / TEX_W);
+    survey() { return this.computeSurvey(this.read(this.pos[0], 0, 0, TEX_W, this.H), this.read(this.vel[0], 0, 0, TEX_W, this.M / TEX_W)); }
+    askSurvey() {
+        if (this.busySurvey) return;
+        this.busySurvey = true;
+        let p = null, v = null;
+        const finish = () => { if (p && v) { this.busySurvey = false; this.last = this.computeSurvey(p, v); } };
+        this.asyncRead(this.pos[0], 0, 0, TEX_W, this.H, a => { p = a; finish(); });
+        this.asyncRead(this.vel[0], 0, 0, TEX_W, this.M / TEX_W, a => { v = a; finish(); });
+    }
+    computeSurvey(p, v) {
         const xs = [], ys = [], zs = [];
         let made = 0, alive = 0, deepest = 0;
         for (let i = 0; i < this.N; i++) {
