@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First Light: Story</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/planet.css">
+<link rel="stylesheet" href="/static/css/story.css">
+</head>
+<body class="story">
+<canvas id="world"></canvas>
+<canvas id="lines" aria-label="Your star system. Drag on empty space to launch a planet, click a planet to open it."></canvas>
+<header>
+    <h1>First Light <span class="tag">Story</span></h1>
+    <div id="age">0 million years</div>
+    <button id="back" hidden>Back to system</button>
+</header>
+<aside class="glass" id="system-panel">
+    <div class="star-card">
+        <div class="stars" role="group" aria-label="Choose a star. This starts a new system.">
+            <button data-star="dwarf">Red dwarf</button>
+            <button data-star="sun">Sun-like</button>
+            <button data-star="giant">Giant</button>
+            <button data-star="supergiant">Supergiant</button>
+            <button data-star="feeding">Feeding hole</button>
+            <button data-star="quiet">Quiet hole</button>
+        </div>
+        <h2 id="star-name"></h2>
+        <small id="star-mass"></small>
+        <p id="star-fact"></p>
+        <div class="track"><div id="star-bar"></div></div>
+        <small id="star-age"></small>
+        <button id="skip">Skip to old age</button>
+    </div>
+    <p id="empty">No planets yet. Press on empty space near the star and drag sideways to launch one.</p>
+    <div id="planets"></div>
+    <div class="goals">
+        <b>Goals</b>
+        <ul>
+            <li id="goal-orbit">Put a planet in orbit</li>
+            <li id="goal-warm">Settle one in the warm zone</li>
+            <li id="goal-forest">Grow forests on a planet</li>
+            <li id="goal-death">Watch a star die</li>
+        </ul>
+    </div>
+    <button id="clear">Start over</button>
+</aside>
+<aside class="glass" id="planet-panel" hidden>
+    <h2 id="name"></h2>
+    <div class="figures">
+        <div><span>Temperature</span><b id="temp">–</b></div>
+        <div><span>Year length</span><b id="year">–</b></div>
+    </div>
+    <label for="distance">Distance from star <output id="distance-out"></output><input id="distance" type="range" min="0.1" max="2.2" step="0.01"></label>
+    <label for="air">Air thickness <output id="air-out"></output><input id="air" type="range" min="0" max="3" step="0.01"></label>
+    <label for="water">Water <output id="water-out"></output><input id="water" type="range" min="0" max="1" step="0.01"></label>
+    <label for="o2">Oxygen <output id="o2-out"></output><input id="o2" type="range" min="0" max="0.5" step="0.01"></label>
+    <p id="o2-note" class="dim" role="status"></p>
+    <div class="life">
+        <div class="row"><span>Life</span><span id="stage">No life yet</span></div>
+        <div class="track"><div id="bar"></div></div>
+        <p id="advice" role="status"></p>
+    </div>
+    <div class="species">
+        <b>Species</b>
+        <ul id="species-list"></ul>
+    </div>
+    <div class="presets">
+        <button data-preset="earth">Earth-like</button>
+        <button data-preset="desert">Desert</button>
+        <button data-preset="lava">Lava world</button>
+        <button id="remove">Remove planet</button>
+    </div>
+</aside>
+<section class="glass" id="story" aria-live="polite">
+    <small id="chapter-num"></small>
+    <h2 id="chapter-title"></h2>
+    <p id="chapter-text"></p>
+    <ul id="objectives"></ul>
+    <p id="chapter-fact"></p>
+    <p id="chapter-done" hidden></p>
+    <div class="story-actions">
+        <button id="chapters-btn" aria-expanded="false" aria-controls="menu">Chapters</button>
+        <button id="restart-chapter">Restart chapter</button>
+        <button id="next" hidden>Next chapter</button>
+    </div>
+</section>
+<div class="glass" id="menu" hidden role="dialog" aria-label="Chapters"></div>
+<div class="dock">
+    <p id="note" role="status"></p>
+    <div class="glass" id="camera">
+        <label for="tilt">Camera tilt<input id="tilt" type="range" min="0.06" max="1" step="0.01"></label>
+        <label for="turn">Turn<input id="turn" type="range" min="-3.14" max="3.14" step="0.01"></label>
+    </div>
+    <nav class="glass" aria-label="Time">
+        <button data-speed="0" aria-pressed="false">Pause</button>
+        <button data-speed="1" aria-pressed="true">1×</button>
+        <button data-speed="5" aria-pressed="false">5×</button>
+    </nav>
+    <p id="hint">Drag to launch a planet. Right-drag to move the camera. Click a planet to look closer.</p>
+</div>
+<p id="loading" class="note">Creating your world…</p>
+<p id="unsupported" class="note" hidden>This browser can't draw the 3D planet. Try a recent version of Chrome, Edge or Firefox.</p>
+<script src="/static/js/climate.js"></script>
+<script src="/static/js/orbit.js"></script>
+<script src="/static/js/star.js"></script>
+<script src="/static/js/effects.js"></script>
+<script src="/static/js/planet-gl.js"></script>
+<script src="/static/js/species.js"></script>
+<script src="/static/js/planet.js"></script>
+<script src="/static/js/story.js"></script>
+</body>
+</html>

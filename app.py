@@ -703,6 +703,10 @@ def universe():
 def planet():
     return app.send_static_file('planet.html')
 
+@app.route('/story')
+def story():
+    return app.send_static_file('story.html')
+
 if __name__ == '__main__':
     app.run(debug=True, port=8080)
 

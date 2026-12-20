@@ -28,7 +28,7 @@ requestAnimationFrame(() => setTimeout(() => {
     function makePlanet(x, y, vx, vy) {
         const i = made++;
         const p = { x, y, vx, vy, name: NAMES[i % NAMES.length], air: 0.8, water: 0.5, life: 0, age: 0, mass: 1, heat: 0,
-            yaw: 0.6 + i * 2.1, pitch: 0.25 - (i % 3) * 0.3, drift: i, temp: 0, cloud: 0, shownAir: 0.8, shownWater: 0.5 };
+            yaw: 0.6 + i * 2.1, pitch: 0.25 - (i % 3) * 0.3, drift: i, temp: 0, cloud: 0, shownAir: 0.8, shownWater: 0.5, o2: 0.21 };
         const c = weather(p);
         p.temp = c.temp; p.cloud = c.cloud; p.climate = c;
         return p;
@@ -153,6 +153,7 @@ requestAnimationFrame(() => setTimeout(() => {
         $('distance-out').textContent = nice(lightDistance(open) * unit()) + ' AU';
         $('air-out').textContent = open.air.toFixed(2) + ' × Earth';
         $('water-out').textContent = Math.round(open.water * 100) + '%';
+        if ($('o2')) { $('o2').value = open.o2; $('o2-out').textContent = Math.round(open.o2 * 100) + '% of the air · ' + (open.air * open.o2).toFixed(2) + ' atm'; }
     }
     // moving the distance slider puts the planet on a circular orbit of that size
     $('distance').oninput = e => {
@@ -163,6 +164,7 @@ requestAnimationFrame(() => setTimeout(() => {
     };
     $('air').oninput = e => { open.air = +e.target.value; outputs(); };
     $('water').oninput = e => { open.water = +e.target.value; outputs(); };
+    if ($('o2')) $('o2').oninput = e => { open.o2 = +e.target.value; outputs(); };
     document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
         const v = { earth: [1, 1, 0.68], desert: [0.95, 0.7, 0.06], lava: [Math.max(0.11, star.radius() + 0.02), 1.6, 0.3] }[b.dataset.preset];
         $('distance').value = v[0]; $('distance').oninput({ target: $('distance') });
@@ -312,7 +314,8 @@ requestAnimationFrame(() => setTimeout(() => {
             p.temp += (c.temp + p.heat - p.temp) * ease; p.cloud += (c.cloud - p.cloud) * ease;
             p.shownAir += (p.air - p.shownAir) * ease; p.shownWater += (p.water - p.shownWater) * ease;
             const lived = Math.min(passed, dt * speed * 50);   // millions of years; Earth needed about 4,000 to grow forests
-            p.life = Math.max(0, Math.min(c.cap, p.life + (c.habitable ? lived * 0.025 : -dt * speed * (p.temp > 420 ? 48 : 5))));
+            const cap = typeof oxygenCap === 'function' ? Math.min(c.cap, oxygenCap(p)) : c.cap;   // too little or too much oxygen limits life (story mode)
+            p.life = Math.max(0, Math.min(cap, p.life +(c.habitable ? lived * 0.025 : -dt * speed * (p.temp > 420 ? 48 : 5))));
             if (!calm) { p.drift += dt * 0.008; if (!(drag && open === p)) p.yaw += dt * 0.045; }
             const o = elements(p);
             if (o.bound && speed) done.orbit = true;
@@ -435,10 +438,24 @@ requestAnimationFrame(() => setTimeout(() => {
         update(dt);
         draw();
         readout();
+        if (window.storyTick) window.storyTick();
         if (!window.PLANET_MANUAL) requestAnimationFrame(frame);
     }
 
-    window.planet = { camera: (t, r) => { setTilt(t); turn = r; }, frame, star: () => star, list: () => planets, open: openPlanet, close: closePlanet, screen: toScreen, done };
+    // Put a planet on a circular orbit with chosen conditions (story chapters start from prepared worlds)
+    function spawn({ distance = 1, angle = 0, air = 1, water = 0.68, life = 0, o2 = 0.21, name } = {}) {
+        const v = Math.sqrt(starGM() / distance);
+        const p = makePlanet(distance * Math.cos(angle), distance * Math.sin(angle), -Math.sin(angle) * v, Math.cos(angle) * v);
+        Object.assign(p, { air, water, life, o2, shownAir: air, shownWater: water });
+        if (name) p.name = name;
+        const c = weather(p); p.temp = c.temp; p.cloud = c.cloud; p.climate = c;
+        planets.push(p); list();
+        return p;
+    }
+    const fresh = type => { done.orbit = done.warm = done.forest = done.death = false; restart(type); };
+
+    window.planet = { camera: (t, r) => { setTilt(t); turn = r; }, frame, star: () => star, list: () => planets, open: openPlanet, close: closePlanet, screen: toScreen, done,
+        spawn, fresh, say, years: () => years, isOpen: () => open, warm: () => WARM.map(v => v * Math.sqrt(star.light())) };
     list();
     starCard();
     frame(0);
