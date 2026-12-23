@@ -52,6 +52,7 @@ requestAnimationFrame(() => setTimeout(() => {
     };
     const size = () => Math.max(11, Math.min(30, scale() * 0.085));
     const starSize = () => Math.max(star.phase === 'neutron' ? 5 : 8, star.radius() * scale() * 1.36);
+    const openRadius = () => Math.min(room() * 0.4, H * (wide() ? 0.34 : 0.22)) * closeZoom;
     const bulk = p => size() * Math.min(1.5, Math.cbrt(Math.max(0.08, p.mass)));    // merged planets are bigger
 
     // ---- launching ----
@@ -277,7 +278,7 @@ requestAnimationFrame(() => setTimeout(() => {
         const ease = 1 - Math.exp(-dt * 3);
         noteTime -= dt;
         // the star ages first; its death changes everything around it
-        const { passed, event } = star.update(dt, speed, planets.length > 0);   // millions of years
+        const { passed, event } = star.update(dt, speed, planets.length > 0 && !window.slowClock);   // millions of years
         years += planets.length ? passed : 0;
         setStarPull(star.pull());
         if (event) starEvent(event);
@@ -353,7 +354,7 @@ requestAnimationFrame(() => setTimeout(() => {
         pen.setTransform(dpr, 0, 0, dpr, 0, 0);
         pen.clearRect(0, 0, W, H);
         if (open) {
-            const radius = Math.min(room() * 0.4, H * (wide() ? 0.34 : 0.22)) * closeZoom;
+            const radius = openRadius();
             lines.style.transform = canvas.style.transform = '';
             view.planet(look(open, centre().x, centre().y, radius), false);
             return;
@@ -455,7 +456,8 @@ requestAnimationFrame(() => setTimeout(() => {
     const fresh = type => { done.orbit = done.warm = done.forest = done.death = false; restart(type); };
 
     window.planet = { camera: (t, r) => { setTilt(t); turn = r; }, frame, star: () => star, list: () => planets, open: openPlanet, close: closePlanet, screen: toScreen, done,
-        spawn, fresh, say, years: () => years, isOpen: () => open, warm: () => WARM.map(v => v * Math.sqrt(star.light())) };
+        spawn, fresh, say,
+        body: p => { if (open === p) return { x: centre().x, y: centre().y, r: openRadius() }; if (open) return null; const s = toScreen(p.x, p.y); return { x: s.x, y: s.y, r: bulk(p), behind: turned(p.x, p.y).y > 0 }; }, years: () => years, isOpen: () => open, warm: () => WARM.map(v => v * Math.sqrt(star.light())) };
     list();
     starCard();
     frame(0);
