@@ -707,6 +707,10 @@ def planet():
 def story():
     return app.send_static_file('story.html')
 
+@app.route('/colony')
+def colony():
+    return app.send_static_file('colony.html')
+
 if __name__ == '__main__':
     app.run(debug=True, port=8080)
 

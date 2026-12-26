@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>First Light colonies</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/colony.css">
+</head>
+<body>
+<canvas id="view" aria-label="Your star system. Click a world to select it."></canvas>
+
+<header id="top" class="glass">
+    <div class="brand"><h1>First Light <span class="tag">Colonies</span></h1><div id="year">Year 0</div></div>
+    <div class="stats">
+        <div><span>Materials</span><b id="mat">0</b></div>
+        <div><span>Research</span><b id="sci">0</b></div>
+        <div><span>People</span><b id="people">0</b></div>
+        <div><span>Worlds</span><b id="worlds">0</b></div>
+    </div>
+    <p id="goal"></p>
+</header>
+
+<div id="guide" class="glass" role="status" hidden></div>
+
+<aside id="side">
+    <section class="glass" id="world-card">
+        <canvas id="portrait" width="320" height="170"></canvas>
+        <h2 id="w-name"></h2>
+        <p id="w-tag" class="dim"></p>
+        <div class="figs">
+            <div><span>People</span><b id="w-pop"></b></div>
+            <div><span>Room for</span><b id="w-cap"></b></div>
+            <div><span>Temperature</span><b id="w-temp"></b></div>
+        </div>
+        <p id="w-note"></p>
+        <div id="w-actions"></div>
+        <p id="w-help" class="dim"></p>
+    </section>
+    <section class="glass" id="tech-card" hidden>
+        <h3>Research</h3>
+        <ul id="techs"></ul>
+    </section>
+    <section class="glass" id="rival-card" hidden>
+        <h3>The Vesper Concord</h3>
+        <p id="r-personality" class="dim"></p>
+        <div class="rel"><span>Hostile</span><div class="relbar"><i id="r-fill"></i><u></u></div><span>Friendly</span></div>
+        <p id="r-status"></p>
+        <div id="r-actions"></div>
+        <p id="r-help" class="dim"></p>
+    </section>
+</aside>
+
+<div id="log" class="glass" aria-live="polite"></div>
+
+<div id="proposal" class="glass" hidden>
+    <span>The Concord offers a trade pact. Both of you earn 25% more materials.</span>
+    <button id="accept">Accept</button><button id="decline">Decline</button>
+</div>
+
+<nav id="speed" class="glass" aria-label="Time">
+    <button data-speed="0" aria-pressed="true">Pause</button>
+    <button data-speed="1" aria-pressed="false">1×</button>
+    <button data-speed="4" aria-pressed="false">4×</button>
+    <button data-speed="12" aria-pressed="false">12×</button>
+</nav>
+<p id="scale-note">Orbits are not to scale. Distances are squeezed so the outer worlds fit.</p>
+<div id="tip" class="glass" hidden></div>
+
+<div id="end" hidden>
+    <div class="glass card">
+        <small id="end-kind"></small>
+        <h2 id="end-title"></h2>
+        <p id="end-text"></p>
+        <div class="figs" id="end-figs"></div>
+        <button id="again">Play again</button>
+    </div>
+</div>
+
+<script src="/static/js/climate.js"></script>
+<script src="/static/js/orbit.js"></script>
+<script src="/static/js/effects.js"></script>
+<script src="/static/js/colony-sim.js"></script>
+<script src="/static/js/colony.js"></script>
+</body>
+</html>
