@@ -14,7 +14,7 @@ const TIER_HELP = { garden: 'Life like ours can thrive here.', harsh: 'People ca
 
 const view = $('view'), ctx = view.getContext('2d'), portrait = $('portrait'), pctx = portrait.getContext('2d');
 const effects = createEffects();
-let g, speed = 0, selected = 'ember', mode = null, lastAlerts = 0, started = false, guideUntil = 0, logSig = '', actSig = '', techSig = '', rivalSig = '', helpOverride = '';
+let g, speed = 0, selected = 'ember', mode = null, lastAlerts = 0, started = false, guideUntil = 0, logSig = '', actSig = '', techSig = '', rivalSig = '', helpOverride = '', confirmWar = false;
 let W, H, dpr, cx, cy, k, bg;
 const scr = {};                                           // where each world is on screen this frame
 
@@ -136,7 +136,7 @@ function draw() {
         if (!started && w.id === 'ember') { const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260); ctx.strokeStyle = `rgba(255,180,92,${0.4 + 0.6 * pulse})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(q.x, q.y, r + 13 + pulse * 5, 0, 7); ctx.stroke(); }
         ctx.font = '600 12px Inter, sans-serif'; ctx.fillStyle = 'rgba(233,236,248,0.95)'; ctx.shadowColor = '#000'; ctx.shadowBlur = 6;
         ctx.fillText(w.name, q.x, q.y + r + 17);
-        if (w.owner) { ctx.font = '11px Inter, sans-serif'; ctx.fillStyle = w.owner === 'you' ? YOU : RIVAL; ctx.fillText(Math.round(w.pop) + ' M' + (w.ships ? '   \u25B2' + w.ships : ''), q.x, q.y + r + 30); }
+        if (w.owner) { ctx.font = '11px Inter, sans-serif'; ctx.fillStyle = w.owner === 'you' ? YOU : RIVAL; ctx.fillText(Math.round(w.pop) + ' M' + (w.ships ? '   \u25B2' + w.ships + (w.ships === 1 ? ' warship' : ' warships') : ''), q.x, q.y + r + 30); }
         ctx.shadowBlur = 0;
     }
     // the asteroid on its way
@@ -241,7 +241,7 @@ function rivalCard() {
     $('r-fill').style.left = ((g.rel + 100) / 2) + '%';
     const status = g.war ? 'At war since year ' + Math.floor(g.warSince) + '.' : g.trade ? 'Trade pact: both sides earn 25% more materials.' : 'At peace.';
     $('r-status').textContent = status + ' They hold ' + C.summary(g, 'rival').worlds + (C.summary(g, 'rival').worlds === 1 ? ' world and ' : ' worlds and ') + C.summary(g, 'rival').ships + ' warships.';
-    const sig = JSON.stringify([g.war, g.trade, g.rel > 5, g.rel > -5, g.civs.you.mat >= 6]);
+    const sig = JSON.stringify([confirmWar, g.war, g.trade, g.rel > 5, g.rel > -5, g.civs.you.mat >= 6]);
     if (sig === rivalSig) return; rivalSig = sig;
     const box = $('r-actions'); box.textContent = '';
     const run = a => () => { const r = C.diplomacy(g, a); $('r-help').textContent = r.ok ? '' : r.reason; rivalSig = ''; };
@@ -249,18 +249,19 @@ function rivalCard() {
     if (g.war) btn(box, 'Ask for peace', run('peace'));
     else {
         if (g.trade) btn(box, 'End the trade pact', run('endTrade')); else btn(box, 'Propose a trade pact', run('trade'));
-        btn(box, 'Declare war', run('war'), { danger: true });
+        btn(box, confirmWar ? 'Really declare war?' : 'Declare war', () => { if (!confirmWar) { confirmWar = true; rivalSig = ''; setTimeout(() => { confirmWar = false; rivalSig = ''; }, 4000); } else { confirmWar = false; run('war')(); } }, { danger: true });
     }
     $('r-help').textContent = g.war ? '' : 'Gifts raise their opinion of you. A friendly Concord is less likely to attack.';
 }
 
 function hud() {
     const y = C.summary(g, 'you'), r = C.summary(g, 'rival');
-    $('year').textContent = 'Year ' + Math.floor(g.year);
+    $('year').textContent = 'Year ' + Math.floor(g.year) + ' of ' + P.eraEnds;
     $('mat').textContent = Math.floor(g.civs.you.mat); $('sci').textContent = fmt1(g.civs.you.sci);
     $('people').textContent = Math.round(y.pop) + ' M'; $('worlds').textContent = y.worlds;
     const hold = g.hold.you > 0 ? ' Holding for ' + g.hold.you.toFixed(1) + ' of ' + P.thriveHold + ' years.' : '';
-    $('goal').innerHTML = 'Goal: hold <b>' + P.thriveWorlds + ' worlds</b> with <b>' + P.thrivePop + ' million people</b> for ' + P.thriveHold + ' years, before the Concord does. The Concord has ' + r.worlds + (r.worlds === 1 ? ' world and ' : ' worlds and ') + Math.round(r.pop) + ' M.' + hold;
+    $('goal').innerHTML = 'Goal: hold <b>' + P.thriveWorlds + ' worlds</b> with <b>' + P.thrivePop + ' million people</b> for ' + P.thriveHold + ' years, before the Concord does. The Concord has ' + r.worlds + (r.worlds === 1 ? ' world and ' : ' worlds and ') + Math.round(r.pop) + ' M.' + hold + (y.worlds >= 3 && !g.civs.you.techs.has('terra') ? ' Outposts hold few people. Terraforming raises the limits.' : '');
+    portrait.style.display = y.worlds >= 2 ? 'none' : '';
     if (y.worlds >= 2 && $('tech-card').hidden) { $('tech-card').hidden = false; $('rival-card').hidden = false; }
     // the guide
     let text = '';
@@ -285,7 +286,7 @@ function setSpeed(n) {
 for (const b of document.querySelectorAll('#speed button')) b.onclick = () => { setSpeed(+b.dataset.speed); if (+b.dataset.speed) started = true; };
 addEventListener('keydown', e => {
     if (e.key === 'Escape') cancelAim();
-    else if (e.key === ' ' && e.target === document.body) { e.preventDefault(); setSpeed(speed ? 0 : 1); started = true; }
+    else if (e.key === ' ') { e.preventDefault(); setSpeed(speed ? 0 : 1); started = true; }
     else if (e.key === '1') setSpeed(1); else if (e.key === '2') setSpeed(4); else if (e.key === '3') setSpeed(12);
 });
 const pick = (mx, my) => { let best = null, bd = 1e9; for (const w of g.worlds) { const s = scr[w.id]; if (!s) continue; const d = Math.hypot(mx - s.x, my - s.y); if (d < s.r + 12 && d < bd) { bd = d; best = w; } } return best; };

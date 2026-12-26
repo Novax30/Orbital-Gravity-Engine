@@ -33,7 +33,7 @@ const WORLD_DEFS = [
     { id: 'vesper',  name: 'Vesper',  a: 1.25, air: 2.3, water: 0.5,  rich: 1.0, phase: 2.6, size: 13, note: 'Thick air traps enough heat to keep it mild.' },
     { id: 'rust',    name: 'Rust',    a: 1.70, air: 2.0, water: 0.3,  rich: 1.2, phase: 5.3, size: 10, note: 'A cold desert under a thick sky.' },
     { id: 'tern',    name: 'Tern',    a: 3.00, air: 0.3, water: 0.3,  rich: 1.4, phase: 3.4, size: 9,  note: 'A frozen world rich in ore.' },
-    { id: 'halcyon', name: 'Halcyon', a: 5.20, air: 0.2, water: 1.0,  rich: 1.0, phase: 0.8, size: 9,  note: 'An ice moon over a deep ocean.' },
+    { id: 'halcyon', name: 'Halcyon', a: 5.20, air: 0.2, water: 1.0,  rich: 1.0, phase: 0.8, size: 9,  note: 'A cold world with a deep ocean under ice.' },
     { id: 'frost',   name: 'Frost',   a: 9.50, air: 0.1, water: 0.9,  rich: 1.0, phase: 5.9, size: 8,  note: 'A distant ball of ice.' },
 ];
 
@@ -150,6 +150,7 @@ function sendFleet(g, civ, fromId, toId, count) {
     f.ships -= n;
     launch(g, { civ, kind: 'war', ships: n, from: fromId, to: toId });
     if (civ === 'you') note(g, n + (n > 1 ? ' warships leave ' : ' warship leaves ') + f.name + ' for ' + g.byId[toId].name + '.');
+    else if (g.byId[toId].owner === 'you') note(g, 'The Concord sends ' + n + (n > 1 ? ' warships' : ' warship') + ' against ' + g.byId[toId].name + '. They arrive in ' + chk.time.toFixed(1) + ' years.', 'bad', true);
     return { ok: true };
 }
 function research(g, civ, id) {
